@@ -1,15 +1,10 @@
-// EPUB, as a ReadKnit plugin. It writes an EPUB 3 book with one chapter file
-// per section, the navigation document, the table of contents for older reading
-// systems (toc.ncx), the reader stylesheet, MathML and the images.
+// EPUB 3 export plugin for ReadKnit. Writes one XHTML chapter per section,
+// an EPUB 3 navigation document (`nav.xhtml`), a legacy NCX table of contents
+// (`toc.ncx`), the reader stylesheet, MathML, and bundled images.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
-// shared with the extension's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). `render(document, capabilities, output)` writes the
-// document, as ReadKnit stores it, to `output`, the same way the format's Rust
-// plugin does. The book's custom CSS and its cover come from the extension,
-// which provides them to its plugins in a separate module
-// (`require("readknit-chrome")`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`). Custom book CSS and cover
+// image data are supplied by ReadKnit for Chrome via `require("readknit-chrome")`.
 
 "use strict";
 
@@ -20,9 +15,9 @@ const { Html, escaped } = require("readknit/html");
 const metadata = {
   id: "epub",
   name: "EPUB (.epub)",
-  description: "EPUB 3 e-book with table of contents, styles, MathML, and cover",
+  description: "EPUB 3 e-book with table of contents, styles, MathML, and cover.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTYgNGgxN2EzIDMgMCAwIDEgMyAzdjIxSDlhMyAzIDAgMCAxLTMtM3oiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzMzMyIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTYgMjVhMyAzIDAgMCAxIDMtM2gxNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEgOWgxME0xMSAxM2g3IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
 const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -36,10 +31,10 @@ const READER_CSS_PATH = "Styles/reader.css";
 const BOOK_CSS_PATH = "Styles/book_stylesheet.css";
 const NAV_PATH = "nav.xhtml";
 const NCX_PATH = "toc.ncx";
-/** The text of a chapter whose section has no content. */
+/** Fallback body markup for a section with no content blocks. */
 const BLANK_CHAPTER = "<div>This page has no content.</div>";
 
-/** The stylesheet applied to every book. */
+/** Default reader stylesheet bundled into every exported EPUB. */
 const READER_CSS = `/* The stylesheet every exported book is read with.
    It styles elements, not the source site's classes, and leaves the font
    family, size and page colours to the reader app so its own settings keep
@@ -248,15 +243,15 @@ tr {
 }
 `;
 
-/** The media type of a cover image by file extension: PNG, JPEG or SVG. */
+/** Supported cover image MIME types by lowercase file extension (PNG, JPEG, SVG). */
 const COVER_TYPES = { png: MIME_TYPES.PNG, jpg: MIME_TYPES.JPEG, jpeg: MIME_TYPES.JPEG, svg: MIME_TYPES.SVG };
 
-/** Returns the cover image as an asset for the EPUB: `data`, with the image
- * type that its file `extension` specifies. */
+/** Wraps a cover image `{ type, data }` as an EPUB asset using the MIME type
+ * corresponding to its file extension (`type`). */
 function coverAsset({ type, data }) {
   const extension = type.toLowerCase();
   if (!(extension in COVER_TYPES)) {
-    throw new Error(`The type of the cover image: ${extension} is not supported`);
+    throw new Error(`Unsupported cover image type: ${extension}`);
   }
   return { path: `cover.${extension}`, media_type: COVER_TYPES[extension], data };
 }
@@ -264,15 +259,13 @@ function coverAsset({ type, data }) {
 const chapterFile = (order) => `file-${order}.html`;
 const chapterPath = (order) => `Texts/${chapterFile(order)}`;
 
-/** Returns the title used to head and list a section's chapter: its own title,
- * or its position in the book (`order`) when it has none, because a contents
- * entry without text cannot be selected. */
+/** Returns the display title for a section, falling back to `Section <order>`
+ * when blank so every table-of-contents entry is selectable. */
 const sectionLabel = (section, order) => (trim(section.title) === "" ? `Section ${order}` : section.title);
 
-/** Returns the XHTML file for a section: its title (`label`), its source,
- * author and publication date, then its `content`. For a page that could not be
- * read (`failed`), the file states the reason. `stylesheets` are linked in
- * order. */
+/** Builds the XHTML chapter file for `section` with its heading (`label`),
+ * source attribution, optional failure notice (`failed`), rendered body
+ * (`content`), and linked `stylesheets`. */
 function chapterXhtml(section, label, failed, content, stylesheets) {
   const title = escaped(label);
   let head = `    <title>${title}</title>\n`;
@@ -284,7 +277,7 @@ function chapterXhtml(section, label, failed, content, stylesheets) {
   if (host !== null) {
     body += `    <div class="source_host">Source: <a href="${escaped(section.attribution.source, true)}">${escaped(host)}</a></div>\n`;
   }
-  // The author and the publication date, on one line
+  // Author and publication date, displayed on one line.
   const credits = [];
   if (section.attribution.author !== "") {
     credits.push(`By <span class="author">${escaped(section.attribution.author)}</span>`);
@@ -314,16 +307,15 @@ ${body}
 </html>`;
 }
 
-/** Returns the package document: the book's details, every file in the package
- * including the `cover`, and the chapters in reading order. */
+/** Builds the EPUB 3 package document (`content.opf`) containing book metadata,
+ * the manifest of all bundled files (including `cover`), and the reading-order
+ * spine. */
 function contentOpf(document, cover) {
   const { details, date } = document;
-  // A reader requires a language. A book that specifies none is treated as
-  // English.
+  // EPUB requires a language tag; default to English when unspecified.
   const lang = escaped(details.lang_code || "en", true);
   const day = `${String(date.year).padStart(4, "0")}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
-  // EPUB 3 does not allow an empty author, publisher or date, so an unknown one
-  // is omitted
+  // EPUB 3 disallows empty creator, publisher, and date elements; omit when blank.
   let credits = "";
   if (trim(details.author) !== "") {
     credits += `    <dc:creator id="creator">${escaped(details.author)}</dc:creator>\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>\n`;
@@ -338,8 +330,7 @@ function contentOpf(document, cover) {
   let manifest = "";
   let spine = "";
   sections.forEach((section, at) => {
-    // A reading system renders a chapter's MathML only when the package
-    // declares that the chapter has some
+    // Reading systems only render MathML in chapters declared with `properties="mathml"`.
     let hasMath = false;
     visitInlines(section.blocks, (inline) => (hasMath ||= inline.type === "math"));
     manifest += `\n\t<item id="entry-${at + 1}" href="${chapterPath(at + 1)}" media-type="application/xhtml+xml"${hasMath ? ' properties="mathml"' : ""} />`;
@@ -375,8 +366,8 @@ ${cover === null ? "" : '    <meta name="cover" content="cover-image" />\n'}  </
 </package>`;
 }
 
-/** Returns the navigation document, which an EPUB 3 reading system shows as the
- * table of contents: the sections, with their nesting. */
+/** Builds the EPUB 3 navigation document (`nav.xhtml`) representing the nested
+ * table of contents. */
 function navXhtml(document) {
   let order = 0;
   const items = (sections, indent) => {
@@ -411,10 +402,10 @@ ${items(document.sections, 3)}      </ol>
 </html>`;
 }
 
-/** Returns the table of contents for reading systems older than EPUB 3. */
+/** Builds the legacy EPUB 2 NCX table of contents (`toc.ncx`). */
 function tocNcx(document) {
   let order = 0;
-  // Returns the nav points of `sections` and their greatest depth
+  // Recursively builds `<navPoint>` elements and returns `[xml, maxDepth]`.
   const navPoints = (sections, depth) => {
     let out = "";
     let deepest = depth;
@@ -451,9 +442,8 @@ function tocNcx(document) {
 </ncx>`;
 }
 
-/** Returns whether the WebP image `data` has transparency according to its
- * header: the alpha flag of the extended format, or of the lossless format. The
- * simple lossy format has no transparency. */
+/** Checks whether a WebP image buffer (`data`) has an alpha channel by reading
+ * its VP8X or VP8L header. Simple lossy VP8 files have no alpha channel. */
 function webpHasAlpha(data) {
   const chunk = String.fromCharCode(...data.subarray(12, 16));
   if (chunk === "VP8X") {
@@ -465,12 +455,11 @@ function webpHasAlpha(data) {
   return false;
 }
 
-/** Converts the WebP image `asset` for the EPUB, because older readers do not
- * display WebP. The browser redraws it as PNG when it has transparency and as
- * JPEG otherwise, and its path gets that extension. Returns null when the image
- * cannot be decoded. */
+/** Transcodes a WebP `asset` to PNG (if transparent) or JPEG (if opaque) for
+ * compatibility with older EPUB readers, updating its file extension. Returns
+ * null if decoding is unavailable or fails. */
 async function redrawn(asset) {
-  // Without a decoder to redraw the image, it is kept unchanged
+  // Keep WebP images unchanged when no browser image decoder is available.
   if (typeof createImageBitmap !== "function") {
     return null;
   }
@@ -488,8 +477,8 @@ async function redrawn(asset) {
 }
 
 async function render(given, capabilities, output) {
-  // The images as the EPUB stores them. The content refers to each image at its
-  // stored path.
+  // Transcode WebP assets when possible and record remapped paths so chapter
+  // markup references the stored filenames.
   const moved = new Map();
   const assets = await Promise.all(given.assets.map(async (asset) => {
     const drawn = asset.mime_type === "WEBP" ? await redrawn(asset) : null;
@@ -499,9 +488,9 @@ async function render(given, capabilities, output) {
     return drawn ?? asset;
   }));
   const document = { ...given, assets };
-  // The book's CSS and its cover, drawn by the extension: `{css, cover}`
+  // Extension-provided book CSS and generated cover image (`{css, cover}`).
   const settings = require("readknit-chrome");
-  // An empty cover counts as no cover, which is how the exporter receives it
+  // Treat an empty (zero-byte) cover buffer as having no cover.
   const cover = settings.cover?.data?.length ? coverAsset(settings.cover) : null;
   const links = new Links(document, (order) => chapterFile(order));
   const stylesheets = [`../${READER_CSS_PATH}`, `../${BOOK_CSS_PATH}`];
@@ -509,14 +498,14 @@ async function render(given, capabilities, output) {
     const file = chapterFile(at + 1);
     const content = new Html({
       href: (href) => links.localize(href, file),
-      // An EPUB may only display the images it contains, so any other image
-      // becomes a link to it
+      // EPUBs can only display bundled images, so turn remote URLs into links to
+      // the external image.
       imageSrc: (source) => (source.type === "asset" ? `../${moved.get(source.path) ?? source.path}` : source.url.includes("://") ? null : source.url),
     });
     const label = sectionLabel(section, at + 1);
     return [chapterPath(at + 1), chapterXhtml(section, label, missingPage(document, section), content, stylesheets)];
   });
-  // The package contents, in the order an EPUB file requires: `mimetype` first
+  // Assemble EPUB archive entries (`mimetype` must be first per the EPUB spec).
   output.zip(`${safeExportStem(document.details.title)}.epub`, [
     ["mimetype", "application/epub+zip"],
     [READER_CSS_PATH, READER_CSS],
@@ -530,8 +519,7 @@ async function render(given, capabilities, output) {
   ]);
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "reading", action: "Export EPUB" };
 
 module.exports = { metadata, render, chrome };

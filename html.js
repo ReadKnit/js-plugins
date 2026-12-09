@@ -1,13 +1,11 @@
-// Google Docs & Confluence, as a ReadKnit plugin. It writes the document as one
-// self-contained HTML file with inline CSS, a linked table of contents, every
-// section in reading order with anchors that do not collide, and every image
-// embedded as a `data:` URI. The file opens or imports cleanly in Google Docs,
-// Confluence, Word or a browser.
+// Standalone HTML export plugin for ReadKnit (Google Docs & Confluence). Writes
+// a single self-contained HTML file with inline CSS, a linked table of contents,
+// all sections in reading order with collision-free anchors, and downloaded
+// images embedded as `data:` URIs. Imports cleanly into Google Docs, Confluence,
+// Word, and web browsers.
 //
-// Code shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). The engine defines the plugin contract (`rknit-api`), and
-// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`).
 
 "use strict";
 
@@ -18,9 +16,9 @@ const { Html, escaped } = require("readknit/html");
 const metadata = {
   id: "html",
   name: "Google Docs & Confluence (.html)",
-  description: "Single self-contained HTML file with embedded base64 images and TOC. ReadKnit is not affiliated with Google or Atlassian",
+  description: "Single self-contained HTML file with embedded base64 images and table of contents. ReadKnit is not affiliated with Google or Atlassian.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTMgMTJsLTQgNCA0IDRNMTkgMTJsNCA0LTQgNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZTQ0ZDI2IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
 const STYLESHEET = [
@@ -44,9 +42,9 @@ const STYLESHEET = [
   "img { max-width: 100%; height: auto; }",
 ].join("");
 
-/** Returns `blocks` as section number `order` writes them. Ids and anchors are
- * prefixed with the section, so that they do not collide with another
- * section's. Headings are demoted below the chapter title. */
+/** Clones `blocks` for section `order`, prefixing IDs and anchors with
+ * `s<order>-` to avoid cross-section collisions and demoting headings below the
+ * chapter heading (`h2`). */
 function prefixBlocks(blocks, order) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -58,8 +56,7 @@ function prefixBlocks(blocks, order) {
       block.anchors = (block.anchors ?? []).map(prefixed);
       switch (block.type) {
         case "heading":
-          // The book title is h1 and a chapter title is h2, so the chapter's
-          // headings start at h3
+          // Book title is h1 and chapter titles are h2, so section headings start at h3.
           block.level = Math.min(Math.max(block.level + 1, 3), 6);
           break;
         case "list":
@@ -83,9 +80,8 @@ function prefixBlocks(blocks, order) {
   return copy;
 }
 
-/** Rewrites a link to a page of the document so that it points to that page's
- * section, including the anchor, under the anchor's prefixed name in that
- * section. */
+/** Rewrites internal document links to single-page anchors (`#section-<order>`
+ * or `#s<order>-<anchor>`), leaving external links unchanged. */
 function localizeSingleHtmlHref(links, href) {
   const localized = links.localize(href, "__standalone__");
   const section = /^__sec_([^]*?)__([^]*)$/.exec(localized);
@@ -164,8 +160,7 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(details.title)}.html`, out);
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "cloud_docs", action: "Export HTML" };
 
 module.exports = { metadata, render, chrome };

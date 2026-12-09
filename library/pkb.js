@@ -1,21 +1,20 @@
-// `readknit/pkb`: helpers shared by ReadKnit's knowledge-base formats (`pkb` of
-// the `rknit-plugins` crate, where the Obsidian exporter defines them). It
-// converts a title into the name of a note, page or folder (`safe_note_title`),
-// and writes a value as a quoted YAML string (`yaml_quote`).
+// `readknit/pkb`: shared helpers for knowledge-base export formats (matching
+// the `pkb` module in `rknit-plugins`). Provides `safeNoteTitle` for sanitizing
+// note, page, and folder names, and `yamlQuote` for double-quoted YAML strings.
 
 "use strict";
 
 const { isControl, isWhitespace, trim } = require("readknit/document");
 
-/** Returns `value` as a double-quoted YAML string: `"` and `\` are escaped, a
- * line break becomes `\n`, and a carriage return is removed. */
+/** Formats `value` as a double-quoted YAML string, escaping `"` and `\`,
+ * encoding newlines as `\n`, and stripping carriage returns. */
 const yamlQuote = (value) =>
   `"${value.replaceAll("\r", "").replace(/[\\"\n]/g, (c) => (c === "\n" ? "\\n" : `\\${c}`))}"`;
 
-/** Converts `raw` into a note name. Characters that a file name or a wikilink
- * cannot contain become `-`. Control characters and runs of white space become
- * a single space. The result has at most 64 characters and no `.`, `-` or white
- * space at its ends. Returns `fallback` when nothing is left. */
+/** Sanitizes `raw` into a safe note or page title. Characters disallowed in
+ * filenames or wikilinks become `-`, control characters and whitespace runs
+ * collapse to a single space, length is capped at 64 characters, and leading or
+ * trailing `.`, `-`, and whitespace are stripped. Returns `fallback` if empty. */
 function safeNoteTitle(raw, fallback) {
   let cleaned = "";
   let length = 0;
@@ -37,8 +36,8 @@ function safeNoteTitle(raw, fallback) {
       break;
     }
   }
-  // A replaced character at either end ("What Is a Tally?") must not leave a
-  // dash behind
+  // Strip leading or trailing punctuation left behind by character replacement
+  // (for example, trailing `?` in "What Is a Tally?").
   return cleaned.replace(/^[\p{White_Space}.-]+|[\p{White_Space}.-]+$/gu, "") || fallback;
 }
 

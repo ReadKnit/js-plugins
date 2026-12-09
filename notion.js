@@ -1,15 +1,11 @@
-// Notion's "Markdown & CSV" import, as a ReadKnit plugin. It writes a
-// `.notion.zip` in which `<Book>.md` lists the sections. Each section is a
-// subpage in its parent's folder (`<Book>/<NN> <Chapter>/<MM> <Sub>.md`), and
-// `Chapters.csv` is a database of the pages. Links are relative to the page
-// that contains them. There are no raw `<a id>` tags, because Notion displays
-// them as text. Math is written between `$$`, which Notion's KaTeX parses.
+// Notion "Markdown & CSV" import plugin for ReadKnit. Writes a `.notion.zip`
+// archive with `<Book>.md` listing the contents, nested subpage files
+// (`<Book>/<NN> <Chapter>/<MM> <Sub>.md`), and a `Chapters.csv` database. Links
+// are relative to each page, raw `<a id>` tags are omitted (Notion renders them
+// literally), and math uses `$$` delimiters for Notion's KaTeX parser.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
-// shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). The engine defines the plugin contract (`rknit-api`), and
-// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`).
 
 "use strict";
 
@@ -21,9 +17,9 @@ const { safeNoteTitle } = require("readknit/pkb");
 const metadata = {
   id: "notion",
   name: "Notion Import (.notion.zip)",
-  description: "Nested subpage folders, Chapters.csv database, and $$tex$$ equations. ReadKnit is not affiliated with Notion",
+  description: "Nested subpage folders, Chapters.csv database, and $$tex$$ equations. ReadKnit is not affiliated with Notion.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iOSIgeT0iMyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjIyIiByeD0iMiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSI1IiB5PSI4IiB3aWR0aD0iMTgiIGhlaWdodD0iMjEiIHJ4PSIyIiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik05IDE0aDEwTTkgMThoMTBNOSAyMmg2IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
 const csvEscape = (field) => {
@@ -31,7 +27,7 @@ const csvEscape = (field) => {
   return /[,"]/.test(clean) ? `"${clean.replaceAll('"', '""')}"` : clean;
 };
 
-/** Returns the POSIX path from the folder of `fromFile` to `toPath`. */
+/** Computes the relative POSIX path from `fromFile`'s directory to `toPath`. */
 function relativePath(fromFile, toPath) {
   const from = fromFile.split("/").slice(0, -1);
   const to = toPath.split("/");
@@ -42,10 +38,9 @@ function relativePath(fromFile, toPath) {
   return [...Array(from.length - common).fill(".."), ...to.slice(common)].join("/");
 }
 
-/** Returns the Markdown of a section's blocks for the file `file`. A document
- * image is relative to the file, there is no `<a id>` (Notion displays it as
- * text), and math is between `$$` for Notion's KaTeX. The math is inserted
- * last, so that nothing alters its TeX. */
+/** Renders a section's blocks as Notion-flavored Markdown for `file`: rewrites
+ * bundled image paths relative to `file`, omits `<a id>` anchors, and formats
+ * math with `$$` delimiters (substituted after rendering so TeX is not escaped). */
 function notionMarkdown(blocks, file, book, links) {
   const copy = JSON.parse(JSON.stringify(blocks));
   const math = [];
@@ -63,8 +58,8 @@ function notionMarkdown(blocks, file, book, links) {
       Object.assign(inline, { type: "text", text });
     }
   });
-  // A link to a page of the book points to that page, because Notion does not
-  // follow an anchor into another page. Any other link is unchanged.
+  // Links to other pages drop their fragment (Notion does not follow anchors
+  // across pages). Same-page anchors stay `#id`, and external links are unchanged.
   const href = (address) => {
     const target = links.target(address);
     if (target === null) {
@@ -85,7 +80,7 @@ function render(document, capabilities, output) {
   const sections = sectionsInOrder(document);
   const digits = Math.max(2, String(sections.length).length);
 
-  // Each section's page, in the folder of its parent section
+  // Assign nested file paths for each section under its parent section's folder.
   const files = [];
   const paths = (list, folder) =>
     list.forEach((section) => {
@@ -117,7 +112,7 @@ function render(document, capabilities, output) {
   contents(document.sections, 0);
   const entries = [[`${book}.md`, root]];
 
-  // `Chapters.csv`, Notion's database of the pages, then each page
+  // Build `Chapters.csv` metadata database and render each section page.
   let csv = "Order,Title,Author,Published,Source,Page\n";
   sections.forEach((section, at) => {
     const { attribution } = section;
@@ -155,8 +150,7 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(details.title)}.notion.zip`, entries);
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "cloud_docs", action: "Export Notion Zip" };
 
 module.exports = { metadata, render, chrome };

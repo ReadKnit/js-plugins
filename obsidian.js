@@ -1,14 +1,10 @@
-// An Obsidian / Foam vault, as a ReadKnit plugin. It writes `_Index.md` (the
-// Map of Content) and a note per section. Each note has YAML frontmatter, links
-// to other sections as `[[Note#Heading|Alias]]` or `[[Note#^block-id|Alias]]`
-// wikilinks (the block a link points to is marked `^block-id`), and images
-// embedded as `![[Images/...|alt]]`. The images are stored next to the notes.
+// Obsidian / Foam vault export plugin for ReadKnit. Writes an `_Index.md` Map
+// of Content and one Markdown note per section with YAML frontmatter,
+// `[[Note#Heading|Alias]]` and `[[Note#^block-id|Alias]]` wikilinks, and
+// `![[Images/...|alt]]` image embeds alongside the bundled image files.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
-// shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). The engine defines the plugin contract (`rknit-api`), and
-// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`).
 
 "use strict";
 
@@ -20,31 +16,29 @@ const { safeNoteTitle, yamlQuote } = require("readknit/pkb");
 const metadata = {
   id: "obsidian",
   name: "Obsidian / Foam Vault",
-  description: "YAML frontmatter, _Index.md MOC, [[Wikilinks#Heading]], and ![[Images]]. ReadKnit is not affiliated with Obsidian or Foam",
+  description: "YAML frontmatter, _Index.md MOC, [[Wikilinks#Heading]], and ![[Images]]. ReadKnit is not affiliated with Obsidian or Foam.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iMyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEuNSAxMWgtMnYxMGgyTTE1IDExaC0ydjEwaDJNMjAuNSAxMWgydjEwaC0yTTE3IDExaDJ2MTBoLTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJhN2FiMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
 const INDEX_STEM = "_Index";
 
-/** Returns a heading's text as a wikilink target: without the characters that
- * have a meaning in a wikilink. */
+/** Sanitizes heading text for use as a wikilink target by stripping syntax characters. */
 const cleanHeadingTarget = (text) => splitWhitespace(text.replace(/[#^|[\]\n\r]/g, " ")).join(" ");
 
-/** Converts an id into an Obsidian `^block-id`: ASCII letters, digits and `-`.
- */
+/** Sanitizes an anchor ID for an Obsidian `^block-id` (without the leading `^`):
+ * keeps ASCII letters, digits, and `-`, falling back to `ref` if empty. */
 const cleanBlockId = (id) =>
   [...id].map((c) => (/[A-Za-z0-9-]/.test(c) ? c : "-")).join("").replace(/^-+|-+$/g, "") || "ref";
 
-/** Returns the anchors in `block`'s text. */
+/** Collects all inline anchor IDs inside `block`. */
 function inlineAnchors(block) {
   const ids = [];
   visitInlines([block], (inline) => inline.type === "anchor" && ids.push(inline.id));
   return ids;
 }
 
-/** Returns the blocks inside a list, quote or definition list, or null for any
- * other block. */
+/** Returns child block arrays for container blocks (lists, quotes, definitions), or null. */
 function nestedOf(block) {
   switch (block.type) {
     case "list":
@@ -57,8 +51,8 @@ function nestedOf(block) {
   return null;
 }
 
-/** Records how a wikilink refers to each anchor of `blocks`: by the heading's
- * text, or by `^block-id` for any other block. */
+/** Maps each anchor ID in `blocks` to its wikilink subpath: the heading text
+ * for headings, or `^<block-id>` for all other blocks. */
 function indexAnchors(blocks, into) {
   for (const block of blocks) {
     const heading = block.type === "heading" ? cleanHeadingTarget(inlinesText(block.content)) : "";
@@ -75,13 +69,12 @@ function indexAnchors(blocks, into) {
 
 function wikilink(stem, subpath, label) {
   const dest = (stem ?? "") + (subpath === null ? "" : `#${subpath}`);
-  // A bracket in the alias would end the link early
+  // Escape pipes and remove brackets/newlines that would terminate the wikilink alias.
   const clean = trim(label.replaceAll("|", "\\|").replace(/[\n\r[\]]/g, " "));
   return clean === "" || clean === dest ? `[[${dest}]]` : `[[${dest}|${clean}]]`;
 }
 
-/** Splits a localized URL inside the vault into the file it points to and the
- * anchor it names. Returns null for a URL outside the vault. */
+/** Splits an internal vault URL into `[file, fragment]`, or returns null for external URLs. */
 function inVault(local, file) {
   if (local.includes("://") || local.startsWith("mailto:")) {
     return null;
@@ -90,8 +83,7 @@ function inVault(local, file) {
   return hash === -1 ? [local, ""] : [local.slice(0, hash) || file, local.slice(hash + 1)];
 }
 
-/** Writes the blocks of the note `file` as Markdown. `linked` contains the
- * block ids that some link points to. */
+/** Creates a Markdown renderer for note `file`, emitting `^block-id` markers for IDs in `linked`. */
 function noteWriter(file, linked, { links, stems, anchors }) {
   const blocks = (list) => list.map(block).filter((text) => text !== "").join("\n\n");
 
@@ -110,8 +102,7 @@ function noteWriter(file, linked, { links, stems, anchors }) {
     if (id === null || text === "") {
       return text;
     }
-    // Obsidian requires the id of a code block, table, list or quote to be on a
-    // line of its own
+    // Obsidian requires block IDs for code blocks, tables, lists, and quotes on a separate line.
     return ["code", "table", "list", "quote"].includes(block.type) ? `${text}\n\n^${id}` : `${text} ^${id}`;
   }
 
@@ -139,7 +130,7 @@ function noteWriter(file, linked, { links, stems, anchors }) {
       case "rule":
         return "---";
     }
-    throw new TypeError(`A block of the type ${block.type}`);
+    throw new TypeError(`Unknown block type: ${block.type}`);
   }
 
   function list({ ordered, start, items }) {
@@ -149,7 +140,7 @@ function noteWriter(file, linked, { links, stems, anchors }) {
       for (const inner of item) {
         const text = block(inner);
         if (text !== "") {
-          // A list directly under its item's text stays tight
+          // Keep nested lists tight immediately below their parent item's text.
           joined += (joined === "" ? "" : inner.type === "list" ? "\n" : "\n\n") + text;
         }
       }
@@ -171,7 +162,7 @@ function noteWriter(file, linked, { links, stems, anchors }) {
 
   const inlines = (content, inTable) => run(content, inTable, false, "");
 
-  /** Returns the inlines as they are written after `before`. */
+  /** Renders an array of inlines to be appended after `before`. */
   function run(content, inTable, inLink, before) {
     let out = "";
     for (const inline of content) {
@@ -180,9 +171,8 @@ function noteWriter(file, linked, { links, stems, anchors }) {
     return out;
   }
 
-  /** Returns an inline as it is written after `before`. Inside a table cell
-   * (`inTable`), a pipe is escaped, including a wikilink's alias pipe. Inside a
-   * link (`inLink`), a link is written as its content. */
+  /** Renders a single inline to be appended after `before`. Escapes pipes inside
+   * table cells (`inTable`) and unwraps nested links (`inLink`). */
   function write(inline, inTable, inLink, before) {
     const pipes = (text) => (inTable ? text.replaceAll("|", "\\|") : text);
     switch (inline.type) {
@@ -226,14 +216,13 @@ function noteWriter(file, linked, { links, stems, anchors }) {
         return pipes(tex === "" ? escapeText(inline.text) : `${dollars}${tex}${dollars}`);
       }
     }
-    throw new TypeError(`An inline of the type ${inline.type}`);
+    throw new TypeError(`Unknown inline type: ${inline.type}`);
   }
 
   return blocks;
 }
 
-/** Returns a note's YAML frontmatter: each field that has a value, then its
- * tags. */
+/** Formats YAML frontmatter from non-empty `fields` plus the `readknit` tag and optional `tag`. */
 function frontmatter(fields, tag) {
   let out = "---\n";
   for (const [key, value] of Object.entries(fields)) {
@@ -262,7 +251,7 @@ function render(document, capabilities, output) {
     }),
   );
 
-  // The block ids that some link points to, by note. A heading needs none.
+  // Collect non-heading block IDs referenced by links, grouped by target note.
   const linked = new Map();
   sections.forEach((section, i) =>
     visitInlines(section.blocks, (inline) => {
@@ -303,7 +292,7 @@ function render(document, capabilities, output) {
     output.write(files[i], `${note}\n---\n\n${around.join(" · ")}\n`);
   });
 
-  // `_Index.md`, the Map of Content
+  // Write `_Index.md` (the vault's Map of Content).
   const title = book || "ReadKnit Vault";
   let index = frontmatter({ title, author: trim(details.author), lang: trim(details.lang_code) }, "moc");
   index += `\n# ${escapeText(title)}\n`;
@@ -325,8 +314,7 @@ function render(document, capabilities, output) {
   }
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "pkb", action: "Export Obsidian Vault" };
 
 module.exports = { metadata, render, chrome };

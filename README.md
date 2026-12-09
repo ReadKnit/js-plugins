@@ -1,30 +1,31 @@
-# ReadKnit's plugins, in JavaScript
+# ReadKnit JavaScript Plugins
 
-This repository contains ReadKnit's ten export formats and the library they share. Each format is a plugin: a script that implements the engine's plugin contract, which consists of `metadata` and `render(document, capabilities, output)` (see [rknit/plugins](https://github.com/ReadKnit/rknit/blob/main/plugins/README.md)).
+This repository contains ReadKnit's ten built-in export plugins and their shared library modules. Each plugin implements the engine's plugin contract (`metadata` and `render(document, capabilities, output)`); see [rknit/plugins](https://github.com/ReadKnit/rknit/blob/main/plugins/README.md) for the specification.
 
-[ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension) ships with these plugins. It also offers its user newer versions from this repository, together with a description of what changed, so a format can be fixed or added without a new version of the extension. See [how the extension runs plugins](https://github.com/ReadKnit/chrome-extension/blob/main/PLUGINS.md).
+[ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension) bundles these plugins and checks this repository for updates so export formats can be improved or added independently of extension releases.
 
-This repository mirrors the `js-plugins` folder of ReadKnit's workspace. Changes are made in the workspace, and each commit that touches the folder is pushed here as one commit.
+## Layout
 
-- [index.json](index.json) lists the plugins and the library under one `version`:
-  - `plugins` contains the ids of the formats, in the order Export lists them. The script of each id is `<id>.js`.
-  - `library` contains the modules the plugins share. Each module is `library/<name>.js`, and a plugin requires it as `readknit/<name>`.
-  - The extension ignores a script that the index does not list.
-- Each plugin writes the same output as the Rust plugin of its format ([rknit/plugins](https://github.com/ReadKnit/rknit/tree/main/plugins)): the same files, with the same names. The extension's tests enforce this ([tests/plugins.test.mjs](https://github.com/ReadKnit/chrome-extension/blob/main/tests/plugins.test.mjs)).
+- [index.json](index.json) lists the current `version`, release notes (`changes`), and every included script:
+  - `plugins`: format IDs in display order, each loaded from `<id>.js`.
+  - `library`: shared modules in `library/<name>.js`, imported by plugins as `require("readknit/<name>")`.
+  - Scripts not listed in `index.json` are ignored by the extension.
+- Each plugin produces the same files and filenames as its Rust counterpart in [rknit/plugins](https://github.com/ReadKnit/rknit/tree/main/plugins).
 
-## A version, and what it changes
+## Releases and Updates
 
-`index.json` specifies one version for all the plugins, and lists what each version changes. `changes` is ordered latest first, and each entry is `{version, changes: [a line a user reads]}`.
+`index.json` assigns a single semantic version to the plugin bundle and lists release notes in `changes` (newest first, each `{version, changes: ["..."]}`).
 
-The extension reads the index once a day, and when the user requests it in Settings → Plugins. It downloads no script at that point. When the index's version is later than the version in use, the extension shows its user that version and the change lines of every version since theirs.
+ReadKnit for Chrome checks `index.json` daily and on demand in **Settings → Plugins**, and only installs an update when the user clicks **Update**. Updates with invalid scripts or unrecognized manifest fields are rejected automatically.
 
-The extension installs the new version only when the user chooses Update. It then downloads the whole commit at which it read the index: first the index, then every script the index lists. It loads each plugin with that commit's library and validates it the same way as a plugin that a user adds. If any script is not a valid plugin, or its manifest declares something that this version of the extension does not support, the extension installs nothing from the commit and keeps the plugins in use.
+When releasing changes:
+- Bump `version` in `index.json` and prepend a user-facing entry to `changes`.
+- Bump `metadata.version` in every modified plugin.
+- Only use manifest field types supported by currently released extension versions.
 
-Therefore a change here reaches no user until the version is raised and `changes` has a line that describes the change. When a plugin changed, its own `version` is raised as well. A script here must run in every version of the extension in use: a field type that the extension does not support yet must be released in the extension first.
+## Chrome Extension Manifest
 
-## A plugin's manifest for the extension
-
-In addition to `metadata` and `render`, a script may export `chrome`: a manifest that only ReadKnit for Chrome reads. It is not part of the engine's contract, which reads only `metadata`.
+Alongside `metadata` and `render`, a plugin may export a `chrome` manifest object read only by ReadKnit for Chrome (it is not part of the engine's plugin contract):
 
 ```js
 const chrome = {
@@ -45,40 +46,40 @@ const chrome = {
 module.exports = { metadata, render, chrome };
 ```
 
-| Field | |
+| Field | Description |
 |---|---|
-| `group` | The group in which Export lists the format: `reading`, `embedding`, `pkb`, `cloud_docs` or `plugins`. When it is omitted, a plugin that a user adds is listed in the group of the format with the same id, or otherwise under `plugins` |
-| `action` | The label of the button that exports this format alone (`Export EPUB`). When it is omitted, the label is `Export` followed by the plugin's name |
-| `options` | The options the user sets for the plugin: a list of groups, each `{group, fields}`. `group` is the group's heading and is optional |
+| `group` | Export dialog section: `reading`, `embedding`, `pkb`, `cloud_docs`, or `plugins`. If omitted on a user-added plugin, inherits any built-in format with the same ID, or defaults to `plugins`. |
+| `action` | Button label when exporting only this format (for example, `Export EPUB`). Defaults to `Export <plugin name>`. |
+| `options` | User-configurable options, as an array of `{group, fields}` entries (`group` is an optional section heading). |
 
-A field is `{name, desc, required, type}`. `name` is the key under which the plugin reads the field's value (lowercase letters, digits and `_`). `desc` is the label the user sees next to the field. `type` is one of:
+Each field has the shape `{name, desc, required, type}`:
+- `name`: option key read by the plugin (lowercase ASCII letters, digits, and `_`, starting with a letter).
+- `desc`: label displayed next to the input.
+- `required`: optional boolean requiring a value before export.
+- `type`: one of the supported field types below.
 
-| Type | Declares | The plugin receives |
+| Type | Constraints | Value passed to the plugin |
 |---|---|---|
-| `{number: {min, max, default}}` | whole numbers, each optional | a whole number within that range |
-| `{string: {minLength, maxLength, default}}` | each optional | text within those lengths |
-| `{bool: {default}}` | | `true` or `false` |
-| `{tokenizer: {default}}` | the id of a tokenizer the extension lists; when omitted, the estimate | the chosen tokenizer as `{name, format, bytes}`, downloaded by the extension, or `null` for the estimate |
+| `{number: {min, max, default}}` | Optional integer bounds and default | Integer within `[min, max]` |
+| `{string: {minLength, maxLength, default}}` | Optional length bounds and default | String within `[minLength, maxLength]` |
+| `{bool: {default}}` | Optional boolean default | `true` or `false` |
+| `{tokenizer: {default}}` | Optional tokenizer preset ID (defaults to the heuristic estimate) | `{name, format, bytes}`, or `null` for the heuristic estimate |
 
-Export shows a format's options below the format while it is selected. Each option is displayed according to its type, the same way for every plugin, with the value the user last set or otherwise its `default`.
+On export, validated values are saved and passed on `require("readknit-chrome").options` keyed by `name`. Optional `number` and `string` fields with no `default` and no value are omitted; an unset `bool` without a `default` resolves to `false`, and an unset `tokenizer` resolves to `null`.
 
-On export, the extension validates each value against its field, stores it for the plugin, and passes it to the plugin during rendering: `require("readknit-chrome").options` contains each value under its field's `name`. A field that is not `required`, has no `default` and has no value set is omitted.
+Cross-field rules (such as requiring `overlap_tokens` to be smaller than `max_tokens`) are validated by the plugin during `render`; any thrown error cancels the export and is shown to the user.
 
-A plugin must check any rule between two fields (for example, an overlap smaller than a size) itself while it renders. The export fails with the error the plugin throws.
+## Testing
 
-## Working on them
-
-The plugins have no build step and nothing to install. They are tested by the extension's tests. A checkout of [chrome-extension](https://github.com/ReadKnit/chrome-extension) next to this one loads the plugins from this folder, and checks that each writes the same output as the engine's plugin of its format.
+These plugins have no build step or dependencies. To run the extension's test suite against a local checkout:
 
 ```bash
 git clone https://github.com/ReadKnit/chrome-extension ../chrome-extension
+git clone https://github.com/ReadKnit/rknit ../rknit
+cd ../chrome-extension && scripts/fetch_engine.sh && npm test
 ```
 
-```bash
-cd ../chrome-extension && npm install && npm test
-```
-
-A new format requires a script here and its id in `index.json`. A new shared module requires a script in `library` and its name in `index.json`.
+To add a format, create `<id>.js` and add its ID to `plugins` in `index.json`. To add a shared module, create `library/<name>.js` and add its name to `library`.
 
 ## License
 

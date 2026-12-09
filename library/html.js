@@ -1,6 +1,6 @@
-// `readknit/html`: renders content as HTML, matching ReadKnit's Rust exporters
-// (`html` of the `rknit-plugins` crate). The output is well-formed XHTML, which
-// EPUB chapter files require and every HTML reader accepts.
+// `readknit/html`: renders IR blocks and inlines as well-formed XHTML, matching
+// ReadKnit's Rust `html` module in `rknit-plugins`. Well-formed XHTML is
+// required for EPUB chapters and accepted by all HTML browsers and importers.
 
 "use strict";
 
@@ -8,8 +8,8 @@ const { trim } = require("readknit/document");
 
 const STYLE_ELEMENTS = { strong: "strong", emphasis: "em", strikethrough: "del", superscript: "sup", subscript: "sub", keyboard: "kbd" };
 
-/** Escapes `text` for XML (including `"` inside an attribute) and removes the
- * characters that XML does not allow at all (`push_escaped`). */
+/** Escapes `text` for XML (escaping `"` when `inAttribute` is true) and strips
+ * characters disallowed in XML 1.0 (matching Rust's `push_escaped`). */
 const escaped = (text, inAttribute = false) =>
   text.replace(/[&<>"\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, (c) =>
     c === '"' ? (inAttribute ? "&quot;" : c) : ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? "",
@@ -17,19 +17,19 @@ const escaped = (text, inAttribute = false) =>
 
 const attribute = (name, value) => ` ${name}="${escaped(value, true)}"`;
 
-/** Returns an empty element that only marks a position. It is used for an
- * anchor that the element it names cannot carry itself. */
+/** Builds an empty `<element id="...">` anchor marker for positions whose target
+ * element cannot carry the `id` attribute itself. */
 const anchorMarker = (element, id) => `<${element}${attribute("id", id)}></${element}>`;
 
-/** Uses every image's source unchanged: an asset's path, or any other image's
- * URL. */
+/** Returns each image's original source unchanged: the asset path for bundled
+ * images, or the external URL for remote images. */
 const imageSrcAsIs = (source) => (source.type === "asset" ? source.path : source.url);
 
-/** Renders a section's content as HTML. Link and image targets depend on the
- * file the HTML is written to, so the caller supplies them. `href(href)`
- * returns a link's `href` for that file. `imageSrc(source)` returns an image's
- * `src`, or null for an image the file cannot show, which is then written as a
- * link to the image. */
+/** Renders section blocks as XHTML. Because link and image paths depend on the
+ * output format, callers supply two callbacks:
+ * - `href(url)`: rewrites a link target for the current file.
+ * - `imageSrc(source)`: returns an image's `src` attribute, or null to render
+ *   the image as a fallback hyperlink instead. */
 class Html {
   constructor({ href, imageSrc }) {
     this.href = href;
@@ -40,8 +40,8 @@ class Html {
     return blocks.map((block) => this.block(block)).join("");
   }
 
-  /** Opens `element` for `block`, with the block's `id`. The block's anchors
-   * are written as markers immediately before it. */
+  /** Opens `<element>` with `block.id`, emitting any preceding block anchors as
+   * empty `<div>` markers immediately before it. */
   open(element, block) {
     const before = (block.anchors ?? []).map((id) => anchorMarker("div", id)).join("");
     return `${before}<${element}${block.id == null ? "" : attribute("id", block.id)}`;
@@ -85,11 +85,11 @@ class Html {
       case "rule":
         return `${this.open("hr", block)} />`;
     }
-    throw new TypeError(`A block of the type ${block.type}`);
+    throw new TypeError(`Unknown block type: ${block.type}`);
   }
 
-  /** Writes an item's leading paragraph as the item's own text, so that the
-   * list is as tight as on the source page. */
+  /** Inlines a list item's leading paragraph directly inside `<li>` to keep tight
+   * lists faithful to the source page. */
   item(item) {
     const first = item[0];
     if (first === undefined || first.type !== "paragraph") {
@@ -114,8 +114,7 @@ class Html {
       case "code":
         return `<code>${escaped(inline.text)}</code>`;
       case "link":
-        // HTML does not allow a link inside a link, so the inner link is
-        // written as its text
+        // HTML forbids nested `<a>` elements, so unwrap inner links to their content.
         return inLink
           ? this.inlines(inline.content, true)
           : `<a${attribute("href", this.href(inline.href))}>${this.inlines(inline.content, true)}</a>`;
@@ -133,13 +132,14 @@ class Html {
       case "anchor":
         return anchorMarker("span", inline.id);
       case "math": {
-        // A reader that does not render MathML displays its text
+        // Set `alttext` (TeX when available, otherwise plain text) for readers that
+        // do not render MathML.
         const display = inline.display ? attribute("display", "block") : "";
         const alt = attribute("alttext", (inline.tex ?? "") === "" ? inline.text : inline.tex);
         return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}${alt}>${inline.mathml}</math>`;
       }
     }
-    throw new TypeError(`An inline of the type ${inline.type}`);
+    throw new TypeError(`Unknown inline type: ${inline.type}`);
   }
 }
 

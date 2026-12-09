@@ -1,15 +1,11 @@
-// TextPack, as a ReadKnit plugin. It writes a TextBundle v2 archive
-// (`.textpack`) for Bear, Ulysses, Craft, Marked 2, Zettlr and iA Writer. The
-// archive contains `assets/<file>` for every image, `info.json`, and `text.md`.
-// `text.md` is the whole book: its table of contents, each section's credits
-// and content, and links between sections that point to their position in that
-// one file.
+// TextPack export plugin for ReadKnit. Writes a TextBundle v2 archive
+// (`.textpack`) compatible with Bear, Ulysses, Craft, Marked 2, Zettlr, and
+// iA Writer. The archive contains `assets/<file>` for every downloaded image,
+// `info.json`, and `text.md` (the entire book with its table of contents,
+// section attribution, and internal links rewritten to anchors within `text.md`).
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
-// shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). The engine defines the plugin contract (`rknit-api`), and
-// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`).
 
 "use strict";
 
@@ -20,14 +16,13 @@ const { Markdown, escapeText, linkDestination } = require("readknit/markdown");
 const metadata = {
   id: "textpack",
   name: "TextPack (.textpack — Bear, Ulysses, Craft)",
-  description: "Single-file TextBundle v2 archive with info.json, text.md, and assets/. ReadKnit is not affiliated with Bear, Ulysses or Craft",
+  description: "Single-file TextBundle v2 archive with info.json, text.md, and assets/. ReadKnit is not affiliated with Bear, Ulysses, or Craft.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTQgMTBsMTItNiAxMiA2djEybC0xMiA2LTEyLTZ6IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00IDEwbDEyIDYgMTItNk0xNiAxNnYxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMTAgN2wxMiA2IiBzdHJva2U9IiMyYTdhZTIiIHN0cm9rZS13aWR0aD0iMiIvPjwvc3ZnPg==",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
-/** Returns where a link points in `text.md`. A link to a page of the document
- * points to its section's heading, or to the anchor it names in that section.
- * `links` names each section's position `__sec_<order>__`. */
+/** Rewrites internal links to anchors within `text.md` (`#section-<order>` or
+ * `#s<order>-<anchor>`), using `__sec_<order>__` placeholders from `links`. */
 function localize(links, href) {
   const local = links.localize(href, "__textpack__");
   const section = /^__sec_(.*?)__(.*)$/s.exec(local);
@@ -38,10 +33,9 @@ function localize(links, href) {
   return tail.length > 1 && tail.startsWith("#") ? `#s${order}-${tail.slice(1)}` : `#section-${order}`;
 }
 
-/** Returns the blocks of the section at `order` as they are written in the
- * single file. Ids and anchors get the section's prefix (`s<order>-`), headings
- * are demoted below the section's heading, and images point to the archive's
- * copies (`assets`). */
+/** Prepares `blocks` for section `order` inside the single-file document:
+ * prefixes IDs and anchors with `s<order>-` to prevent collisions, demotes
+ * headings below the section heading, and rewrites bundled image paths to `assets/`. */
 function sectionBlocks(blocks, order, assets) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -78,8 +72,7 @@ function sectionBlocks(blocks, order, assets) {
   return copy;
 }
 
-/** Returns `text.md`: the book's title, credits and description, its table of
- * contents, and each section under its heading with its credits and content. */
+/** Renders `text.md` containing book metadata, a table of contents, and all sections. */
 function text(document, assets) {
   const { details } = document;
   let out = `# ${escapeText(trim(details.title) || "Untitled")}\n`;
@@ -93,7 +86,7 @@ function text(document, assets) {
 
   const sections = sectionsInOrder(document);
   const links = new Links(document, (order) => `__sec_${order}__`);
-  // Markdown has no ids, so each anchor that a link points to is given one
+  // Collect referenced internal anchors so only targeted anchors emit `<a id>` tags.
   const linked = new Set();
   for (const section of sections) {
     visitInlines(section.blocks, (inline) => {
@@ -145,8 +138,7 @@ function text(document, assets) {
 }
 
 function render(document, capabilities, output) {
-  // Each image is stored under its file name in assets/. A name used twice is
-  // numbered.
+  // Store each bundled image under `assets/` by basename, numbering collisions.
   const entries = [];
   const assets = new Map();
   const used = new Set();
@@ -162,7 +154,7 @@ function render(document, capabilities, output) {
     assets.set(asset.path, `assets/${name}`);
   }
   const source = sectionsInOrder(document).map((section) => trim(section.attribution.source)).find((source) => source !== "");
-  // The keys are in the order serde_json writes them
+  // Keep keys sorted alphabetically to match `serde_json` output from Rust.
   const info = {
     creatorIdentifier: "org.ahmed.ReadKnit",
     ...(source === undefined ? {} : { sourceURL: source }),
@@ -174,8 +166,7 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(document.details.title)}.textpack`, entries);
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "pkb", action: "Export TextPack" };
 
 module.exports = { metadata, render, chrome };

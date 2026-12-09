@@ -1,13 +1,10 @@
-// GitHub Markdown, as a ReadKnit plugin. It writes a document as a folder of
-// Markdown files: `README.md` with the table of contents, one file per section
-// in reading order with links to the previous and next sections, and the images
-// at the paths the document stores them under.
+// GitHub Markdown export plugin for ReadKnit. Writes a folder of Markdown
+// files: `README.md` with the table of contents, one file per section in
+// reading order with previous/next navigation links, and downloaded images at
+// their stored asset paths.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
-// shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, see the
-// `library` folder). The engine defines the plugin contract (`rknit-api`), and
-// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
+// Shared helpers come from the built-in plugin library
+// (`require("readknit/<module>")`; see `library/`).
 
 "use strict";
 
@@ -17,24 +14,22 @@ const { Markdown, escapeText, linkDestination } = require("readknit/markdown");
 const metadata = {
   id: "markdown",
   name: "GitHub Markdown",
-  description: "Linked GFM files per chapter with README.md and local images. ReadKnit is not affiliated with GitHub",
+  description: "Linked GitHub-flavored Markdown files per section with a README.md index and local images. ReadKnit is not affiliated with GitHub.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iMiIgeT0iNyIgd2lkdGg9IjI4IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNNyAyMVYxMWw0IDUgNC01djEwTTIyIDExdjlNMTguNSAxN2wzLjUgNCAzLjUtNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=",
-  version: "0.0.1",
+  version: "0.0.2",
 };
 
-/** The book's first file: its details and its table of contents. */
+/** Root index filename containing book metadata and the table of contents. */
 const INDEX_FILE = "README.md";
 
 const link = (text, destination) => `[${escapeText(text)}](${linkDestination(destination)})`;
 
-/** Returns the title used to list and head a section: its own title, or its
- * position in the book when it has none, because a link without text cannot be
- * selected. */
+/** Returns the display title for a section, falling back to `Section <n>` when
+ * blank so every table-of-contents link has visible text. */
 const sectionLabel = (section, at) => (trim(section.title) === "" ? `Section ${at + 1}` : section.title);
 
-/** Returns a section's file: its title (`label`), its credits (author, source
- * and publication date), then its content. For a page that could not be read
- * (`failed`), the file states the reason. */
+/** Renders a single section file with its heading (`label`), attribution line,
+ * optional failure notice (`failed`), and Markdown body. */
 function sectionFile(section, label, failed, file, links, linked) {
   let out = `# ${escapeText(label)}\n`;
   const host = sourceHost(section);
@@ -57,8 +52,8 @@ function sectionFile(section, label, failed, file, links, linked) {
   return out;
 }
 
-/** Returns `README.md`: the book's details and its sections in reading order,
- * each listed by its label and linked to its file. */
+/** Renders `README.md` with the book's metadata and a nested table of contents
+ * linking to each section file. */
 function index(document, files, labels) {
   const { title, author, description } = document.details;
   let out = `# ${escapeText(title)}\n`;
@@ -80,8 +75,8 @@ function index(document, files, labels) {
   return out;
 }
 
-/** Returns each section's file name in the Markdown folder, in reading order:
- * its zero-padded position and its title's slug ("03-title.md"). */
+/** Generates zero-padded, slugged filenames for every section in reading order
+ * (for example, `03-title.md`). */
 function sectionFiles(sections) {
   const digits = Math.max(2, String(sections.length).length);
   return sections.map((section, at) => `${String(at + 1).padStart(digits, "0")}-${slug(section.title)}.md`);
@@ -93,7 +88,7 @@ function render(document, capabilities, output) {
   const labels = sections.map(sectionLabel);
   const links = new Links(document, (order) => files[order - 1]);
 
-  // Markdown has no ids, so each anchor that a link points to is given one
+  // Collect referenced internal anchors so only targeted anchors emit `<a id>` tags.
   const linked = new Map();
   sections.forEach((section, at) =>
     visitInlines(section.blocks, (inline) => {
@@ -126,8 +121,7 @@ function render(document, capabilities, output) {
   }
 }
 
-/** The manifest for ReadKnit for Chrome: how it lists this format (see
- * README.md). */
+/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "reading", action: "Export Markdown" };
 
 module.exports = { metadata, render, chrome };
