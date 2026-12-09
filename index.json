@@ -1,0 +1,8 @@
+{
+  "version": "0.0.1",
+  "changes": [
+    { "version": "0.0.1", "changes": ["ReadKnit's ten export formats, each a plugin."] }
+  ],
+  "plugins": ["epub", "markdown", "jsonl", "chunks", "obsidian", "textpack", "logseq", "roam", "notion", "html"],
+  "library": ["document", "html", "markdown", "pkb"]
+}
