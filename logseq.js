@@ -1,17 +1,17 @@
-// Logseq, as a ReadKnit plugin: a graph's `pages/<Book>.md`, with the
-// book's properties and its contents, and a page per section,
+// Logseq, as a ReadKnit plugin. It writes a graph: `pages/<Book>.md` with the
+// book's properties and table of contents, and a page per section,
 // `pages/<Book>___<NN> <Section>.md` (Logseq's file name for the namespaced
-// page `[[<Book>/<NN> <Section>]]`), its content an outliner tree: what
-// follows a heading nests under it, a list item's first block is its bullet
-// and the rest nest under it. A link to a place in the book lands on the
-// bullet it names, by a deterministic `id::`, as `((<uuid>))`. The images
-// are under `assets/`.
+// page `[[<Book>/<NN> <Section>]]`). A page's content is an outliner tree: the
+// blocks after a heading nest under it, a list item's first block is its
+// bullet, and the item's other blocks nest under that bullet. A link to a place
+// in the book points to the bullet it names as `((<uuid>))`, through a
+// deterministic `id::`. The images are under `assets/`.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`;
-// what it shares with ReadKnit's other formats it takes from the library
-// the extension provides plugins (`require("readknit/<module>")`, library).
-// The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `rknit-wasm` (`ReadKnitPlugin`).
+// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
+// shared with ReadKnit's other formats comes from the library that the
+// extension provides to plugins (`require("readknit/<module>")`, see the
+// `library` folder). The engine defines the plugin contract (`rknit-api`), and
+// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
 
 "use strict";
 
@@ -29,8 +29,8 @@ const metadata = {
 
 const cleanProperty = (value) => trim(value.replace(/[\n\r]/g, " "));
 
-/** A UUID v4-shaped id for an anchor of a file of the document, the same
- * on every export, for Logseq's `id::` and `((<uuid>))`. */
+/** Returns a UUID v4-shaped id for an anchor in a file of the document, for
+ * Logseq's `id::` and `((<uuid>))`. It is the same on every export. */
 function deterministicUuid(docKey, file, anchor) {
   const fnv64 = (seed, parts) => {
     let h = seed;
@@ -55,12 +55,12 @@ function deterministicUuid(docKey, file, anchor) {
   ].join("-");
 }
 
-/** A block's Markdown (`block`, after its list `number`) as one Logseq
- * bullet at `depth`, every line after its first indented into the bullet.
- * Its `id::` goes under its first line when that is a line of text; the
- * first line of a listing, a table or a quote is their markup, which a
- * property after it would break, so theirs goes before it, where Logseq
- * keeps the properties of a block that opens with no text. */
+/** Formats a block's Markdown (`block`, preceded by its list `number`) as one
+ * Logseq bullet at `depth`, with every line after the first indented into the
+ * bullet. The `id::` property goes under the first line when that line is text.
+ * The first line of a code block, table or quote is markup, which a property
+ * after it would break. There the property goes before the first line, where
+ * Logseq keeps the properties of a block that does not start with text. */
 function formatBullet(depth, number, block, uuid) {
   const tabs = "\t".repeat(depth);
   const all = lines(number + block);
@@ -75,11 +75,11 @@ function formatBullet(depth, number, block, uuid) {
   return [`${tabs}- ${first}`, ...rest.map((line) => (line === "" ? "" : `${tabs}  ${line}`))].join("\n");
 }
 
-/** A block's own names: its id, and the anchors of where it starts. */
+/** Returns a block's own names: its id and the anchors at its start. */
 const namesOf = (block) => [block.id, ...(block.anchors ?? [])].filter((id) => id != null && id !== "");
 
-/** Adds to `into` the names of `block`, of every block inside it, and the
- * anchors in its text. */
+/** Adds to `into` the names of `block`, the names of every block inside it, and
+ * the anchors in its text. */
 function anchorsIn(block, into) {
   into.push(...namesOf(block));
   const anchor = (inline) => inline.type === "anchor" && inline.id !== "" && into.push(inline.id);
@@ -100,10 +100,10 @@ function anchorsIn(block, into) {
   }
 }
 
-/** Lays `blocks` out as bullets (`{depth, number, block, anchors}`):
- * everything under a heading nests in it, a list item's first block is its
- * bullet and the rest nest under it, and a list's or a rule's own names
- * land on the next bullet written. */
+/** Lays `blocks` out as bullets (`{depth, number, block, anchors}`). Everything
+ * under a heading nests in it. A list item's first block is its bullet, and the
+ * rest nest under it. The names of a list or a rule are assigned to the next
+ * bullet written. */
 function planBullets(blocks, baseDepth, pending, out) {
   const headings = [];
   const bullet = (depth, number, block) => {
@@ -138,16 +138,17 @@ function planBullets(blocks, baseDepth, pending, out) {
 
 const isLocal = (href) => !href.includes("://") && !href.startsWith("mailto:");
 
-/** `local` split at its first `#`: the file it names (`file` for none
- * before it) and the anchor after it ("" for none). */
+/** Splits `local` at its first `#` into the file it names (`file` when nothing
+ * precedes the `#`) and the anchor after it ("" when there is none). */
 function splitLocal(local, file) {
   const hash = local.indexOf("#");
   return hash === -1 ? [local, ""] : [local.slice(0, hash) || file, local.slice(hash + 1)];
 }
 
-/** The Markdown of `block` in the page `file`: an image of the document
- * under `assets/`, a link where `target(local)` says it lands in the graph,
- * else as it is. A link's target is put in last, as a token stands for it. */
+/** Returns the Markdown of `block` in the page `file`. A document image is
+ * under `assets/`. A link is rewritten to where `target(local)` says it points
+ * in the graph, and is otherwise unchanged. Link targets are inserted last; a
+ * token holds each one's place until then. */
 function bulletMarkdown(block, file, links, target) {
   const [copy] = JSON.parse(JSON.stringify([block]));
   const targets = [];
@@ -182,7 +183,7 @@ function render(document, capabilities, output) {
   const pageNameOf = new Map(files.map((file, i) => [file, pageNames[i]]));
   const links = new Links(document, (order) => files[order - 1]);
 
-  // The anchors links land on, by file
+  // The anchors that links point to, by file
   const linked = new Map(files.map((file) => [file, new Set()]));
   sections.forEach((section, i) =>
     visitInlines(section.blocks, (inline) => {
@@ -196,8 +197,8 @@ function render(document, capabilities, output) {
     }),
   );
 
-  // Every section's bullets, each with the `id::` of the first linked
-  // anchor that lands on it, so a link to any anchor of it resolves
+  // Every section's bullets, each with the `id::` of the first linked anchor on
+  // it, so that a link to any of its anchors resolves
   const anchorUuids = new Map();
   const plans = sections.map((section, i) => {
     const bullets = planBullets(section.blocks, 0, [], []);
@@ -261,7 +262,8 @@ function render(document, capabilities, output) {
     if (missing !== undefined) {
       bullets.push(formatBullet(0, "", `**This page couldn't be read.** ${escapeText(missing.reason)}`, null));
     }
-    // A link lands on the bullet its anchor is on, else on the page it is in
+    // A link points to the bullet its anchor is on, or otherwise to the page
+    // that contains it
     const target = (to, anchor) => {
       const uuid = anchor === "" ? undefined : anchorUuids.get(`${to}\n${anchor}`);
       if (uuid !== undefined) {
@@ -286,7 +288,8 @@ function render(document, capabilities, output) {
   }
 }
 
-/** What ReadKnit for Chrome lists the format by (its manifest, README.md). */
+/** The manifest for ReadKnit for Chrome: how it lists this format (see
+ * README.md). */
 const chrome = { group: "pkb", action: "Export Logseq" };
 
 module.exports = { metadata, render, chrome };

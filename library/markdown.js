@@ -1,24 +1,28 @@
-// `readknit/markdown`: content as Markdown (CommonMark with GFM tables and
-// strikethrough), as ReadKnit's exporters write it (`markdown` of the
-// `rknit-plugins` crate): `Markdown` writes blocks, `escapeText` text that shows as
-// written, `escapeLineStart` a line that reads as text, `codeSpan` a code
-// span, `linkDestination` a destination that cannot end early,
-// `STYLE_MARKERS` what marks each style, `quoted` a quote's lines, and
-// `fence` and `fenced` a listing's fence and the listing in it.
+// `readknit/markdown`: renders content as Markdown (CommonMark with GFM tables
+// and strikethrough), matching ReadKnit's Rust exporters (`markdown` of the
+// `rknit-plugins` crate):
+// - `Markdown` renders blocks.
+// - `escapeText` escapes text so that it is displayed literally.
+// - `escapeLineStart` escapes a line so that it is read as text.
+// - `codeSpan` returns a code span.
+// - `linkDestination` returns a destination that cannot end early.
+// - `STYLE_MARKERS` contains the markers of each style.
+// - `quoted` quotes lines.
+// - `fence` and `fenced` return a code block's fence and the fenced code block.
 
 "use strict";
 
 const { encodeMinimal, isAlphanumeric, lines, splitWhitespace, trim, trimEnd } = require("readknit/document");
 
-/** Stands for a line break while inline content is assembled; each context
- * then writes the line break its own way. */
+/** A placeholder for a line break while inline content is assembled. Each
+ * context then writes the line break in its own way. */
 const LINE_BREAK = "\uE000";
 
 const ENTITY = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g;
 const ORDERED_MARKER = /^([0-9]+)([.)])(\p{White_Space}|$)/u;
 const RULE_LIKE = /^(=+|-+)\p{White_Space}*$/u;
 
-/** What opens and closes each style, `[open, close]`. */
+/** The opening and closing markers of each style, as `[open, close]`. */
 const STYLE_MARKERS = {
   strong: ["**", "**"],
   emphasis: ["*", "*"],
@@ -28,7 +32,7 @@ const STYLE_MARKERS = {
   keyboard: ["<kbd>", "</kbd>"],
 };
 
-/** `text` escaped so Markdown shows it as written. */
+/** Escapes `text` so that Markdown displays it literally. */
 function escapeText(text) {
   const chars = [...text];
   let out = "";
@@ -46,14 +50,15 @@ function escapeText(text) {
   return out.replace(ENTITY, "&amp;$1;");
 }
 
-/** A link or image destination that cannot end early. */
+/** Returns a link or image destination that cannot end early. */
 const linkDestination = (url) =>
   trim(url).replaceAll(" ", "%20").replaceAll("(", "%28").replaceAll(")", "%29").replaceAll("<", "%3C").replaceAll(">", "%3E");
 
-/** Assembled inline content split at its line breaks. */
+/** Splits assembled inline content at its line breaks. */
 const inlineLines = (raw) => raw.split(LINE_BREAK).map(trim);
 
-/** A line of text kept from being read as a heading, quote, list item or rule. */
+/** Escapes a line of text so that it is not parsed as a heading, quote, list
+ * item or rule. */
 function escapeLineStart(line) {
   if (line.startsWith("#") || line.startsWith(">") || RULE_LIKE.test(line)) {
     return `\\${line}`;
@@ -74,11 +79,11 @@ const indentContinuationLines = (text, indent) =>
     .map((line, i) => (i === 0 || line === "" ? line : indent + line))
     .join("\n");
 
-/** A code span written after `out`. */
+/** Returns a code span to be written after `out`. */
 function codeSpan(raw, out) {
   const text = raw.replace(/[\n\r]/g, " ");
-  // Two code spans with nothing between them would read as one longer
-  // delimiter; the second is written as HTML instead
+  // Two adjacent code spans would be parsed as one longer delimiter, so the
+  // second is written as HTML instead
   if (out.endsWith("`")) {
     return `<code>${encodeMinimal(text)}</code>`;
   }
@@ -88,10 +93,10 @@ function codeSpan(raw, out) {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/** The Markdown of a section's content. `href(href)` is where a link
- * points; `linkedAnchors` the anchors some link lands on, which get an
- * `<a id>` of their own as Markdown has no ids. An image is shown where it
- * is: an asset at its path, any other at its address. */
+/** Renders a section's content as Markdown. `href(href)` returns a link's
+ * target. `linkedAnchors` contains the anchors that some link points to; each
+ * gets an `<a id>` of its own, because Markdown has no ids. An image keeps its
+ * source: an asset's path, or any other image's URL. */
 class Markdown {
   constructor({ href, linkedAnchors }) {
     this.href = href;
@@ -111,10 +116,11 @@ class Markdown {
       .join("");
   }
 
-  /** Blocks as written, `{isList, isText, text}` each: a list stays tight
-   * under the text of the item it is in, and what opens with a line of text
-   * can have an anchor on it, where the first line of a listing, a quote, a
-   * table or a rule is their markup. */
+  /** Returns the rendered blocks, each as `{isList, isText, text}`. `isList`
+   * keeps a list tight under the text of the item that contains it. `isText`
+   * marks a block that starts with a line of text, which can carry an anchor.
+   * The first line of a code block, quote, table or rule is markup and cannot.
+   */
   written(blocks) {
     return blocks.flatMap((block) => this.block(block));
   }
@@ -123,7 +129,7 @@ class Markdown {
     const out = [];
     const text = (text) => ({ isList: false, isText: true, text });
     const markup = (text) => ({ isList: false, isText: false, text });
-    // The place before the block is a line of its own
+    // The anchors that precede the block go on a line of their own
     const before = this.anchors(block.anchors ?? []);
     if (before !== "") {
       out.push(text(before));
@@ -175,8 +181,8 @@ class Markdown {
         throw new TypeError(`A block of the type ${block.type}`);
     }
     if (anchor !== "") {
-      // The anchor goes on the first line of what it names when that is a
-      // line of text, else on a line of its own before it
+      // The anchor goes on the first line of the block it names when that line
+      // is text, otherwise on a line of its own before the block
       const first = own[0];
       if (first !== undefined && first.isText) {
         first.text = anchor + first.text;
@@ -197,7 +203,7 @@ class Markdown {
       let body = "";
       for (const block of this.written(item)) {
         if (body !== "") {
-          // A list right under its item's text stays tight
+          // A list directly under its item's text stays tight
           body += block.isList ? "\n" : "\n\n";
         }
         body += block.text;
@@ -225,7 +231,7 @@ class Markdown {
     return out;
   }
 
-  /** The Markdown of `inline`, written after `out`. */
+  /** Returns the Markdown of `inline`, to be written after `out`. */
   inline(inline, out) {
     switch (inline.type) {
       case "text":
@@ -247,8 +253,9 @@ class Markdown {
       case "anchor":
         return this.anchors([inline.id]);
       case "math": {
-        // As TeX between dollars, which Markdown's math reads; as its text
-        // when the page gave no TeX
+        // Math is written as TeX between dollar signs, which Markdown math
+        // extensions parse. When the page provided no TeX, its text is written
+        // instead.
         const tex = splitWhitespace(inline.tex ?? "").join(" ");
         if (tex === "") {
           return escapeText(inline.text);
@@ -261,13 +268,15 @@ class Markdown {
   }
 }
 
-/** `markdown` quoted: each line after `> `, an empty one `>`. */
+/** Quotes `markdown`: each line is prefixed with `> `, and an empty line
+ * becomes `>`. */
 function quoted(markdown) {
   return lines(markdown).map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
 }
 
-/** The fence of a listing of `text`: three backticks, or more, so no run of
- * backticks in it closes the listing early. */
+/** Returns the fence for a code block containing `text`: three or more
+ * backticks, long enough that no run of backticks in the text closes the block
+ * early. */
 function fence(text) {
   let fence = "```";
   while (text.includes(fence)) {
@@ -276,7 +285,7 @@ function fence(text) {
   return fence;
 }
 
-/** A listing (a `code` block) fenced, without the blank lines at its ends. */
+/** Returns a `code` block fenced, without the blank lines at its ends. */
 function fenced(block) {
   const text = block.text.replace(/^\n+|\n+$/g, "");
   return `${fence(text)}${block.language}\n${text}\n${fence(text)}`;

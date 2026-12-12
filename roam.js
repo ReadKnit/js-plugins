@@ -1,15 +1,16 @@
-// Roam Research, as a ReadKnit plugin: one `.roam.json` graph to import,
-// a page for the book listing its sections and a page per section, blocks
-// nested under their headings, tables as Roam's `{{[[table]]}}` chain of
-// cells, `$$tex$$` math and `__italic__` emphasis. Every block has a
-// 9-character `uid` the document always gives it, so a link to a place in
-// the book is a `((uid))` reference to the block it lands on.
+// Roam Research, as a ReadKnit plugin. It writes one `.roam.json` graph to
+// import: a page for the book that lists its sections, and a page per section.
+// Blocks are nested under their headings, tables use Roam's `{{[[table]]}}`
+// chain of cells, math is `$$tex$$` and emphasis is `__italic__`. Every block
+// has a 9-character `uid` that is the same in every export of the document, so
+// a link to a place in the book is a `((uid))` reference to the block it points
+// to.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`;
-// what it shares with ReadKnit's other formats it takes from the library
-// the extension provides plugins (`require("readknit/<module>")`, library).
-// The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `rknit-wasm` (`ReadKnitPlugin`).
+// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
+// shared with ReadKnit's other formats comes from the library that the
+// extension provides to plugins (`require("readknit/<module>")`, see the
+// `library` folder). The engine defines the plugin contract (`rknit-api`), and
+// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
 
 "use strict";
 
@@ -30,8 +31,8 @@ const UID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 const U64 = (1n << 64n) - 1n;
 const rotateLeft = (x, by) => ((x << BigInt(by)) | (x >> BigInt(64 - by))) & U64;
 
-/** The 9-character `uid` of the block `key` of `scope`, the same in every
- * export of the document `docKey`. */
+/** Returns the 9-character `uid` of the block `key` in `scope`. It is the same
+ * in every export of the document `docKey`. */
 function makeUid(docKey, scope, key) {
   let h1 = 0xcbf29ce484222325n;
   let h2 = 0x84222325cbf29ce4n;
@@ -48,7 +49,8 @@ function makeUid(docKey, scope, key) {
   return uid;
 }
 
-/** The document's day as milliseconds since 1970, UTC; 1 January 2026 for none. */
+/** Returns the document's date as milliseconds since 1970, UTC. Uses 1 January
+ * 2026 when it has none. */
 function epochMs({ year, month, day }) {
   if (year < 1970 || month === 0 || day === 0) {
     return 1767225600000;
@@ -61,7 +63,7 @@ function epochMs({ year, month, day }) {
   return (era * 146097 + doe - 719468) * 86400000;
 }
 
-/** Adds to `ids` the anchors `blocks` place in their text. */
+/** Adds to `ids` the anchors that `blocks` contain in their text. */
 const anchorsIn = (blocks, ids) => visitInlines(blocks, (inline) => inline.type === "anchor" && inline.id !== "" && ids.push(inline.id));
 
 const STYLES = { strong: "**", emphasis: "__", strikethrough: "~~", superscript: "^^", subscript: "", keyboard: "`" };
@@ -74,15 +76,16 @@ function render(document, capabilities, output) {
 
   const sections = sectionsInOrder(document);
   const digits = Math.max(2, String(sections.length).length);
-  // A Roam namespace: the book's page lists its sections; the number keeps
-  // two sections of one title apart, Roam knowing a page by its title
+  // A Roam namespace: the book's page lists its sections. Roam identifies a
+  // page by its title, so the number distinguishes two sections that have the
+  // same title.
   const titles = sections.map((section, at) => `${bookTitle}/${String(at + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`);
   const titleOf = new Map(titles.map((title, at) => [`sec-${at + 1}`, title]));
   const links = new Links(document, (order) => `sec-${order}`);
 
-  // The block each anchor lands on, by `file#anchor`: the n-th block a
-  // section writes is `blk-n`. A list, quote or definition list writes no
-  // block of its own, so an anchor it carries names the first one inside it.
+  // Maps each anchor, as `file#anchor`, to the block it points to. The n-th
+  // block a section writes is `blk-n`. A list, quote or definition list writes
+  // no block of its own, so its anchor refers to the first block inside it.
   const anchorUid = new Map();
   sections.forEach((section, at) => {
     const file = `sec-${at + 1}`;
@@ -115,7 +118,7 @@ function render(document, capabilities, output) {
     plan(section.blocks);
   });
 
-  /** The blocks of the section `file`, nested under their headings. */
+  /** Returns the blocks of the section `file`, nested under their headings. */
   function sectionBlocks(section, file) {
     let written = 0;
     let extra = 0;
@@ -138,8 +141,8 @@ function render(document, capabilities, output) {
             out += link(inline);
             break;
           case "image":
-            // A Roam graph is one JSON file and carries no images: an image
-            // the document holds stands as its description
+            // A Roam graph is one JSON file and cannot contain images, so an
+            // image stored in the document is replaced by its description
             out += inline.source.type === "asset" ? trim(inline.alt) : `![${trim(inline.alt)}](${inline.source.url})`;
             break;
           case "line_break":
@@ -155,8 +158,8 @@ function render(document, capabilities, output) {
       return out;
     }
 
-    /** A link to a place in the book is a reference to its block; to a
-     * section, a link to its page. */
+    /** Writes a link to a place in the book as a reference to its block, and a
+     * link to a section as a link to its page. */
     function link({ href, content }) {
       const label = trim(inlinesText(content));
       const local = links.localize(href, file);
@@ -176,7 +179,8 @@ function render(document, capabilities, output) {
       return `[${label || href}](${local})`;
     }
 
-    /** Roam's table: a block per row, each cell the child of the one before. */
+    /** Writes Roam's table: one block per row, with each cell a child of the
+     * previous cell. */
     function table(uid, caption, rows) {
       const rowBlocks = [];
       for (const row of rows) {
@@ -194,7 +198,8 @@ function render(document, capabilities, output) {
       return block(uid, label === "" ? "{{[[table]]}}" : `{{[[table]]}} ${label}`, undefined, rowBlocks);
     }
 
-    /** The first of `nodes` holding the rest, its text after `prefix`. */
+    /** Makes the first of `nodes` the parent of the rest, and prepends `prefix`
+     * to its text. */
     const gathered = (nodes, prefix) => {
       const [first, ...rest] = nodes;
       first.string = prefix + first.string;
@@ -204,7 +209,8 @@ function render(document, capabilities, output) {
 
     function tree(blocks) {
       const root = [];
-      // The open headings, `[level, block]`, each holding what follows it
+      // The open headings, as `[level, block]`. Each contains the blocks that
+      // follow it.
       const stack = [];
       const place = (node) => (stack.length > 0 ? stack[stack.length - 1][1].children : root).push(node);
       const close = (level) => {
@@ -282,7 +288,7 @@ function render(document, capabilities, output) {
     return tree(section.blocks);
   }
 
-  // The book's page: its author and description, and its sections, nested
+  // The book's page: its author and description, then its sections, nested
   const index = [];
   const { author, description } = document.details;
   if (trim(author) !== "") {
@@ -319,14 +325,15 @@ function render(document, capabilities, output) {
     pages.push({ title: titles[at], "create-time": time, "edit-time": time, children });
   });
 
-  // A block without children, or a heading, leaves the key out
+  // A block with no children omits the `children` key
   const json = JSON.stringify(pages, function (key, value) {
     return key === "children" && value.length === 0 && "uid" in this ? undefined : value;
   }, 2);
   output.write(`${safeExportStem(document.details.title)}.roam.json`, json);
 }
 
-/** What ReadKnit for Chrome lists the format by (its manifest, README.md). */
+/** The manifest for ReadKnit for Chrome: how it lists this format (see
+ * README.md). */
 const chrome = { group: "pkb", action: "Export Roam JSON" };
 
 module.exports = { metadata, render, chrome };

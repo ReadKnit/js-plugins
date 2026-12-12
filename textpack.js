@@ -1,14 +1,15 @@
-// TextPack, as a ReadKnit plugin: a TextBundle v2 archive (`.textpack`) for
-// Bear, Ulysses, Craft, Marked 2, Zettlr and iA Writer. It holds
-// `assets/<file>` for every image, `info.json`, and `text.md`: the whole
-// book, with its contents, each section's credits and content, and links
-// between sections pointing at their place in the one file.
+// TextPack, as a ReadKnit plugin. It writes a TextBundle v2 archive
+// (`.textpack`) for Bear, Ulysses, Craft, Marked 2, Zettlr and iA Writer. The
+// archive contains `assets/<file>` for every image, `info.json`, and `text.md`.
+// `text.md` is the whole book: its table of contents, each section's credits
+// and content, and links between sections that point to their position in that
+// one file.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`;
-// what it shares with ReadKnit's other formats it takes from the library
-// the extension provides plugins (`require("readknit/<module>")`, library).
-// The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `rknit-wasm` (`ReadKnitPlugin`).
+// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
+// shared with ReadKnit's other formats comes from the library that the
+// extension provides to plugins (`require("readknit/<module>")`, see the
+// `library` folder). The engine defines the plugin contract (`rknit-api`), and
+// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
 
 "use strict";
 
@@ -24,9 +25,9 @@ const metadata = {
   version: "0.0.1",
 };
 
-/** Where a link points in `text.md`: a link to a page of the document at
- * its section's heading, or at the place it names there. `links` names
- * each section's place `__sec_<order>__`. */
+/** Returns where a link points in `text.md`. A link to a page of the document
+ * points to its section's heading, or to the anchor it names in that section.
+ * `links` names each section's position `__sec_<order>__`. */
 function localize(links, href) {
   const local = links.localize(href, "__textpack__");
   const section = /^__sec_(.*?)__(.*)$/s.exec(local);
@@ -37,9 +38,10 @@ function localize(links, href) {
   return tail.length > 1 && tail.startsWith("#") ? `#s${order}-${tail.slice(1)}` : `#section-${order}`;
 }
 
-/** The blocks of the section at `order` as the one file writes them: its
- * names made its own (`s<order>-`), its headings under the section's, and
- * its images the archive's copies (`assets`). */
+/** Returns the blocks of the section at `order` as they are written in the
+ * single file. Ids and anchors get the section's prefix (`s<order>-`), headings
+ * are demoted below the section's heading, and images point to the archive's
+ * copies (`assets`). */
 function sectionBlocks(blocks, order, assets) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -76,8 +78,8 @@ function sectionBlocks(blocks, order, assets) {
   return copy;
 }
 
-/** `text.md`: the book's title, credits and description, its contents, and
- * each section under its heading, with its credits and content. */
+/** Returns `text.md`: the book's title, credits and description, its table of
+ * contents, and each section under its heading with its credits and content. */
 function text(document, assets) {
   const { details } = document;
   let out = `# ${escapeText(trim(details.title) || "Untitled")}\n`;
@@ -91,7 +93,7 @@ function text(document, assets) {
 
   const sections = sectionsInOrder(document);
   const links = new Links(document, (order) => `__sec_${order}__`);
-  // Markdown has no ids: the anchors some link lands on get one
+  // Markdown has no ids, so each anchor that a link points to is given one
   const linked = new Set();
   for (const section of sections) {
     visitInlines(section.blocks, (inline) => {
@@ -143,7 +145,8 @@ function text(document, assets) {
 }
 
 function render(document, capabilities, output) {
-  // Each image under its file's name in assets/, a name taken twice numbered
+  // Each image is stored under its file name in assets/. A name used twice is
+  // numbered.
   const entries = [];
   const assets = new Map();
   const used = new Set();
@@ -159,7 +162,7 @@ function render(document, capabilities, output) {
     assets.set(asset.path, `assets/${name}`);
   }
   const source = sectionsInOrder(document).map((section) => trim(section.attribution.source)).find((source) => source !== "");
-  // As serde_json writes it: the keys in order
+  // The keys are in the order serde_json writes them
   const info = {
     creatorIdentifier: "org.ahmed.ReadKnit",
     ...(source === undefined ? {} : { sourceURL: source }),
@@ -171,7 +174,8 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(document.details.title)}.textpack`, entries);
 }
 
-/** What ReadKnit for Chrome lists the format by (its manifest, README.md). */
+/** The manifest for ReadKnit for Chrome: how it lists this format (see
+ * README.md). */
 const chrome = { group: "pkb", action: "Export TextPack" };
 
 module.exports = { metadata, render, chrome };

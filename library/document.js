@@ -1,19 +1,24 @@
-// `readknit/document`: what every renderer reads of a document besides its
-// data, as ReadKnit's own exporters read it (`contract` of the `rknit-api` crate:
-// its sections in reading order, the page a section stands for when the read
-// could not get it, the text of its content, the links between sections,
-// when a page was published and where it comes from; and the name an export
-// is saved by), with the text primitives they rest on, as Rust has them.
+// `readknit/document`: helpers that every renderer uses to read a document,
+// matching ReadKnit's Rust exporters (`contract` of the `rknit-api` crate):
+// - the sections in reading order,
+// - the missing page that an empty section is a placeholder for,
+// - the plain text of content,
+// - the links between sections,
+// - a page's publication date and source,
+// - the file name of an export.
+//
+// It also provides the text primitives these helpers rely on, with the behavior
+// of their Rust counterparts.
 
 "use strict";
 
-// Text, as Rust's `str` and `char` have it
+// Text primitives that behave like Rust's `str` and `char`
 
 const WHITE_SPACE = /\p{White_Space}/u;
 const ALPHANUMERIC = /[\p{Alphabetic}\p{N}]/u;
 const CONTROL = /\p{Cc}/u;
 
-/** `char::is_whitespace`: White_Space, as Unicode defines it. */
+/** `char::is_whitespace`: the Unicode White_Space property. */
 const isWhitespace = (c) => WHITE_SPACE.test(c);
 
 /** `char::is_alphanumeric`: Alphabetic or a number, as Unicode defines them. */
@@ -22,18 +27,19 @@ const isAlphanumeric = (c) => ALPHANUMERIC.test(c);
 /** `char::is_control`: a control character (Cc). */
 const isControl = (c) => CONTROL.test(c);
 
-/** `str::trim`, `str::trim_start` and `str::trim_end`: without the white
- * space Unicode defines at its ends (which JavaScript's `trim` is not). */
+/** `str::trim`, `str::trim_start` and `str::trim_end`: remove Unicode white
+ * space from the ends of the text. JavaScript's `trim` uses a different
+ * definition of white space. */
 const trim = (text) => text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 const trimStart = (text) => text.replace(/^\p{White_Space}+/u, "");
 const trimEnd = (text) => text.replace(/\p{White_Space}+$/u, "");
 
-/** `str::split_whitespace`: the words between white space. */
+/** `str::split_whitespace`: returns the words separated by white space. */
 const splitWhitespace = (text) => text.split(/\p{White_Space}+/u).filter((word) => word !== "");
 
-/** `str::lines`: the lines of `text`, each without its `\n` or `\r\n`; a
- * last line ending the text adds none, and one the text ends without a
- * `\n` keeps a `\r` at its end. */
+/** `str::lines`: returns the lines of `text` without their `\n` or `\r\n`
+ * terminators. A terminator at the end of the text does not add an empty line.
+ * A final line that has no `\n` keeps a `\r` at its end. */
 function lines(text) {
   const ended = text.split("\n");
   const last = ended.pop();
@@ -41,7 +47,7 @@ function lines(text) {
   return last === "" ? all : [...all, last];
 }
 
-/** `str::as_bytes`: the UTF-8 bytes of `text`. */
+/** `str::as_bytes`: returns the UTF-8 bytes of `text`. */
 function encodeUtf8(text) {
   const bytes = [];
   for (const c of text) {
@@ -59,15 +65,16 @@ function encodeUtf8(text) {
   return Uint8Array.from(bytes);
 }
 
-/** `String::from_utf8_lossy`: the text `bytes` encode, each invalid sequence
- * (the longest start of a valid one, or else one byte) read as U+FFFD. */
+/** `String::from_utf8_lossy`: decodes `bytes` as UTF-8. Each invalid sequence
+ * (the longest prefix of a valid sequence, or otherwise one byte) becomes
+ * U+FFFD. */
 function decodeUtf8Lossy(bytes) {
   const between = (b, low, high) => b !== undefined && b >= low && b <= high;
   let out = "";
   for (let i = 0; i < bytes.length; ) {
     const lead = bytes[i];
-    // The bytes the sequence `lead` starts takes, and the range of its
-    // second byte; any later one is a continuation byte
+    // The number of bytes in the sequence that `lead` starts, and the valid
+    // range of its second byte. Every later byte is a continuation byte.
     const [width, low, high] =
       lead < 0x80 ? [1, 0, 0]
       : lead >= 0xc2 && lead <= 0xdf ? [2, 0x80, 0xbf]
@@ -99,8 +106,8 @@ function decodeUtf8Lossy(bytes) {
   return out;
 }
 
-/** `percent_encoding::percent_decode_str`: the bytes of `text`, each `%`
- * followed by two hex digits read as the byte they write. */
+/** `percent_encoding::percent_decode_str`: returns the bytes of `text`, with
+ * each `%` followed by two hex digits decoded into the byte they encode. */
 function percentDecodeStr(text) {
   const bytes = encodeUtf8(text);
   const hex = (b) => (b >= 0x30 && b <= 0x39 ? b - 0x30 : b >= 0x41 && b <= 0x46 ? b - 0x37 : b >= 0x61 && b <= 0x66 ? b - 0x57 : -1);
@@ -117,13 +124,14 @@ function percentDecodeStr(text) {
   return Uint8Array.from(out);
 }
 
-/** `htmlescape::encode_minimal`: `&`, `<`, `>`, `"` and `'` as entities. */
+/** `htmlescape::encode_minimal`: encodes `&`, `<`, `>`, `"` and `'` as
+ * entities. */
 const encodeMinimal = (text) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]);
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/** Bytes as base64 (RFC 4648, padded). */
+/** Encodes bytes as base64 (RFC 4648, padded). */
 function encodeBase64(bytes) {
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
@@ -134,8 +142,8 @@ function encodeBase64(bytes) {
   return out;
 }
 
-/** The bytes `text` encodes in base64; null for text that is no base64, its
- * padding anywhere but at its end. */
+/** Decodes base64 `text` into bytes. Returns null when the text is not valid
+ * base64, or has padding anywhere except at its end. */
 function decodeBase64(text) {
   if (text.length % 4 !== 0) {
     return null;
@@ -173,13 +181,14 @@ function decodeBase64(text) {
   return Uint8Array.from(out);
 }
 
-// What a renderer reads of a document
+// Helpers for reading a document
 
-/** The media type of an asset's `mime_type`. */
+/** The media type for each value of an asset's `mime_type`. */
 const MIME_TYPES = { PNG: "image/png", JPEG: "image/jpeg", SVG: "image/svg+xml", GIF: "image/gif", WEBP: "image/webp" };
 
-/** Every section of `document` in reading order, sub-sections included. A
- * section's place in this list, counted from 1, is its display order. */
+/** Returns every section of `document` in reading order, including
+ * sub-sections. A section's 1-based position in this list is its display order.
+ */
 function sectionsInOrder(document) {
   const out = [];
   const collect = (sections) =>
@@ -191,19 +200,21 @@ function sectionsInOrder(document) {
   return out;
 }
 
-/** The page `section` stands for, when it is one the read of `document`
- * could not get: an empty section in its place. Undefined for any other. */
+/** Returns the missing-page entry for `section` when the section is an empty
+ * placeholder for a page that could not be read. Returns undefined for any
+ * other section. */
 const missingPage = (document, section) =>
   document.missing.find((item) => item.kind === "page" && item.address === section.attribution.source);
 
-/** `raw` as an anchor every format accepts as an id: letters, digits, `-`,
- * `_` and `.`, starting with a letter. Anything else becomes `-`. */
+/** Converts `raw` into an anchor that every format accepts as an id: letters,
+ * digits, `-`, `_` and `.`, starting with a letter. Any other character becomes
+ * `-`. */
 function anchorId(raw) {
   const cleaned = [...trim(raw)].map((c) => (/^[A-Za-z0-9_.-]$/.test(c) ? c : "-")).join("");
   return cleaned === "" || /^[A-Za-z]/.test(cleaned) ? cleaned : `id-${cleaned}`;
 }
 
-/** Calls `visit` with every inline of `content`, nested ones included. */
+/** Calls `visit` with every inline of `content`, including nested ones. */
 function visitContent(content, visit) {
   for (const inline of content) {
     visit(inline);
@@ -213,8 +224,8 @@ function visitContent(content, visit) {
   }
 }
 
-/** Calls `visit` with every inline of `blocks`, nested ones included, in
- * reading order; `visit` may change the inline it is handed
+/** Calls `visit` with every inline of `blocks`, including nested ones, in
+ * reading order. `visit` may modify the inline it receives
  * (`visit_inlines_mut`). */
 function visitInlines(blocks, visit) {
   for (const block of blocks) {
@@ -240,8 +251,8 @@ function visitInlines(blocks, visit) {
   }
 }
 
-/** The text of `content` as it reads, without markup, an image's
- * description (`alt`) standing for the image; nothing for it without `alt`. */
+/** Returns the plain text of `content`, without markup. An image is represented
+ * by its description (`alt`), or omitted when `alt` is false. */
 function inlinesText(content, alt = true) {
   let out = "";
   let afterImage = false;
@@ -277,8 +288,8 @@ function inlinesText(content, alt = true) {
   return out;
 }
 
-/** The text of `blocks` as it reads, one block per paragraph; without the
- * images' descriptions without `alt`. */
+/** Returns the plain text of `blocks`, one paragraph per block. Image
+ * descriptions are omitted when `alt` is false. */
 function plainText(blocks, alt = true) {
   const inlines = (content) => inlinesText(content, alt);
   const text = (block) => {
@@ -304,8 +315,8 @@ function plainText(blocks, alt = true) {
   return blocks.map(text).filter((part) => part !== "").join("\n\n");
 }
 
-/** A page address without its fragment, spelled the way a link resolved
- * against a page spells it (a bare host gains its trailing slash). */
+/** Returns a page URL without its fragment, normalized the same way as a link
+ * resolved against a page (a bare host gains a trailing slash). */
 function pageKey(address) {
   try {
     const url = new URL(address);
@@ -316,11 +327,11 @@ function pageKey(address) {
   }
 }
 
-/** Links between sections, as a renderer that writes a file per section
- * writes them: a link to a page the document holds points at that page's
- * file, down to the anchor. Links to pages outside the document stay.
- * `fileOf(order, section)` names the file a section is written to, from its
- * display order. */
+/** Rewrites links between sections for a renderer that writes one file per
+ * section. A link to a page in the document points to that page's file,
+ * including the anchor. Links to pages outside the document are unchanged.
+ * `fileOf(order, section)` returns the name of the file a section is written
+ * to, given its display order. */
 class Links {
   constructor(document, fileOf) {
     this.files = new Map();
@@ -331,22 +342,23 @@ class Links {
     });
   }
 
-  /** Where `href` lands in the document, `{order, file, id}`, `id` the
-   * anchor it names (cleaned as every anchor is) or null for the page
-   * itself; null for a page the document does not hold. */
+  /** Returns where `href` points in the document, as `{order, file, id}`. `id`
+   * is the anchor it names (sanitized like every anchor), or null when it
+   * points to the page itself. Returns null for a page that is not in the
+   * document. */
   target(href) {
     const found = this.files.get(pageKey(href));
     if (found === undefined) {
       return null;
     }
-    // A link writes its fragment percent-encoded; the anchor it names went
-    // through the same cleaning as every anchor
+    // A link's fragment is percent-encoded, and the anchor it names was
+    // sanitized like every anchor
     const hash = href.indexOf("#");
     const id = anchorId(decodeUtf8Lossy(percentDecodeStr(hash === -1 ? "" : href.slice(hash + 1))));
     return { order: found.order, file: found.file, id: id === "" ? null : id };
   }
 
-  /** `href` as the file `file` writes it. */
+  /** Returns `href` as it is written in the file `file`. */
   localize(href, file) {
     const target = this.target(href);
     if (target === null) {
@@ -361,16 +373,17 @@ class Links {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** When the page `section` was read from was published, as its source
- * states it: `{text, date}`, `text` as a reader reads it ("2 September
- * 2019" for a day the source states in ISO 8601, else as it states it) and
- * `date` that day as ISO 8601 writes it, or null; null when it does not say. */
+/** Returns the publication date of the page that `section` was read from, as
+ * `{text, date}`, or null when the source states none. `text` is the display
+ * form: "2 September 2019" when the source states the date in ISO 8601,
+ * otherwise the source's own text. `date` is the day in ISO 8601, or null. */
 function published(section) {
   const stated = trim(section.attribution.published);
   if (stated === "") {
     return null;
   }
-  // ISO 8601 starts with the day: "2019-09-02", "2019-09-02T12:59:44Z"
+  // An ISO 8601 timestamp starts with the day: "2019-09-02",
+  // "2019-09-02T12:59:44Z"
   const day = /^([0-9]{4})-([0-9]{2})-([0-9]{2})/.exec(stated);
   const [year, month, ofMonth] = day === null ? [] : day.slice(1).map(Number);
   return month >= 1 && month <= 12 && ofMonth >= 1 && ofMonth <= 31
@@ -378,7 +391,7 @@ function published(section) {
     : { text: stated, date: null };
 }
 
-/** A file-name-safe form of a section title. */
+/** Returns a file-name-safe form of a section title. */
 function slug(title) {
   let slug = "";
   for (const c of title) {
@@ -395,8 +408,9 @@ function slug(title) {
   return slug === "" ? "chapter" : slug;
 }
 
-/** The host a section was read from, to credit it by; null for none, as
- * for a file's address, whose host is empty. */
+/** Returns the host that a section was read from, for crediting the source.
+ * Returns null when there is none, for example for a file URL, whose host is
+ * empty. */
 function sourceHost(section) {
   try {
     return new URL(section.attribution.source).hostname || null;
@@ -404,8 +418,8 @@ function sourceHost(section) {
     return null;
   }
 }
-/** The name an export of a document titled `title` is saved by: the title
- * without the characters file systems refuse, on one line
+/** Returns the file name stem for an export of a document titled `title`: the
+ * title on one line, without the characters that file systems reject
  * (`safe_export_stem`). */
 function safeExportStem(title) {
   let cleaned = "";

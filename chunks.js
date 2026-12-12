@@ -1,18 +1,23 @@
-// Embedding Chunks, as a ReadKnit plugin: the document as passages for an
-// embedding model, one JSON record a line, each within the model's token
-// budget. It walks the sections and their blocks rather than their text: a
-// passage carries its heading path, never ends on a heading, keeps a table,
-// a listing, a list item or a definition whole when it fits, repeats a
-// table's header and a listing's fence when it splits one, overlaps the one
-// before it, and cites its source, its anchor and its images.
+// Embedding Chunks, as a ReadKnit plugin. It writes the document as passages
+// for an embedding model: one JSON record per line, each within the model's
+// token budget. It walks the sections and their blocks instead of their text. A
+// passage:
+// - carries its heading path,
+// - never ends on a heading,
+// - keeps a table, a code block, a list item or a definition whole when it
+//   fits,
+// - repeats a table's header and a code block's fence when it splits one,
+// - overlaps the previous passage,
+// - cites its source, its anchor and its images.
 //
-// Tokens are counted with the tokenizer the user chose, which the
-// extension gives the plugin with the other options it declares
-// (`require("readknit-chrome").options`): a HuggingFace tokenizer.json (read
-// here as HuggingFace's tokenizers read BPE, WordPiece and Unigram models),
-// a .tiktoken file, or none for an estimate. What it shares with the
-// extension's other formats it takes from the library the extension
-// provides plugins (`require("readknit/<module>")`, library).
+// Tokens are counted with the tokenizer the user chose. The extension passes it
+// to the plugin with the other options the plugin declares
+// (`require("readknit-chrome").options`). It is a HuggingFace tokenizer.json
+// (interpreted here the way HuggingFace's tokenizers library interprets BPE,
+// WordPiece and Unigram models), a .tiktoken file, or nothing, in which case
+// tokens are estimated. Code shared with the extension's other formats comes
+// from the library that the extension provides to plugins
+// (`require("readknit/<module>")`, see the `library` folder).
 
 "use strict";
 
@@ -44,14 +49,16 @@ const metadata = {
   version: "0.0.1",
 };
 
-/** The chunking the user asks for, the options this plugin declares
- * (`chrome.options`), as the extension gives them
- * (`require("readknit-chrome").options`): the most tokens of a passage
- * (`max_tokens`), of the end of the one before that it repeats
- * (`overlap_tokens`), whether it starts with its heading path
- * (`prepend_heading_path`), whether its text holds the images' descriptions
- * (`include_image_alt`), and the tokenizer it counts with (`tokenizer`,
- * `{name, format, bytes}`, or null for the estimate). */
+/** Returns the chunking settings the user chose. These are the options this
+ * plugin declares (`chrome.options`), as the extension provides them
+ * (`require("readknit-chrome").options`):
+ * - `max_tokens`: the maximum number of tokens in a passage.
+ * - `overlap_tokens`: the maximum number of tokens it repeats from the end of
+ *   the previous passage.
+ * - `prepend_heading_path`: whether it starts with its heading path.
+ * - `include_image_alt`: whether its text includes image descriptions.
+ * - `tokenizer`: the tokenizer it counts with, `{name, format, bytes}`, or null
+ *   for the estimate. */
 function chunkConfig() {
   const config = require("readknit-chrome").options;
   if (config.max_tokens === 0) throw new Error("Chunk max_tokens must be at least 1");
@@ -61,7 +68,8 @@ function chunkConfig() {
   return config;
 }
 
-// Characters as the tokenizer classes them (`c` is one character, or none)
+// Character classes as the tokenizer defines them (`c` is one character, or
+// empty)
 const is = (pattern) => (c = "") => pattern.test(c);
 const isAlpha = is(/\p{Alphabetic}/u);
 const isNumber = is(/\p{N}/u);
@@ -69,10 +77,11 @@ const isCjk = is(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\u
 
 const trimNewlines = (text) => text.replace(/^\n+|\n+$/g, "");
 const asciiLower = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
-/** Whether `path` ends in `title`, ASCII letters in either case. */
+/** Returns whether `path` ends with `title`, ignoring ASCII case. */
 const endsIn = (path, title) => path.length > 0 && asciiLower(path[path.length - 1]) === asciiLower(title);
 
-/** Where each character of `text` starts, and its end. */
+/** Returns the start offset of each character of `text`, followed by the end of
+ * the text. */
 function boundaries(text) {
   const out = [];
   for (let i = 0; i < text.length; i += text.codePointAt(i) > 0xffff ? 2 : 1) out.push(i);
@@ -80,7 +89,7 @@ function boundaries(text) {
   return out;
 }
 
-/** The 64-bit FNV-1a digest of `text`'s UTF-8, in hex. */
+/** Returns the 64-bit FNV-1a digest of `text`'s UTF-8 bytes, in hex. */
 function fnv1a(text) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of encodeUtf8(text)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
@@ -90,9 +99,10 @@ function fnv1a(text) {
 // ---------------------------------------------------------------------------
 // The tokenizer: a HuggingFace tokenizer.json
 
-/** Pieces of `text` as cl100k and GPT-2 split it before merging: a
- * contraction, a word with the character before it, up to three digits, a
- * run of symbols, or of white space (leaving a word its space). */
+/** Splits `text` into pieces the way cl100k and GPT-2 do before merging: a
+ * contraction, a word with the character before it, up to three digits, a run
+ * of symbols, or a run of white space (which leaves the following word its
+ * space). */
 function bytePieces(text) {
   const pieces = [];
   const at = (j) => (j < text.length ? String.fromCodePoint(text.codePointAt(j)) : "");
@@ -121,7 +131,8 @@ function bytePieces(text) {
   return pieces;
 }
 
-/** Words and single punctuation, symbols and ideographs, as BERT splits. */
+/** Splits text the way BERT does: into words, and single punctuation marks,
+ * symbols and ideographs. */
 function punctuatedWords(text) {
   const out = [];
   let word = "";
@@ -140,12 +151,13 @@ function punctuatedWords(text) {
   return out;
 }
 
-/** Words, each after a `▁` but perhaps the first, as SentencePiece splits. */
+/** Splits text into words the way SentencePiece does: each word follows a `▁`,
+ * except possibly the first. */
 function metaspaceWords(text, prefixSpace) {
   return splitWhitespace(text).map((word, at) => (at === 0 && !prefixSpace && !isWhitespace(text[0]) ? word : `\u2581${word}`));
 }
 
-/** GPT-2's characters for bytes, as ByteLevel models write them. */
+/** GPT-2's character for each byte, as ByteLevel models write them. */
 const BYTE_CHARS = (() => {
   let shifted = 0;
   return Array.from({ length: 256 }, (_, b) =>
@@ -153,12 +165,13 @@ const BYTE_CHARS = (() => {
   );
 })();
 
-/** `text`'s bytes in GPT-2's characters, one character a byte. */
+/** Returns `text`'s bytes as GPT-2 characters, one character per byte. */
 const gpt2Bytes = (text) => Array.from(encodeUtf8(text), (b) => BYTE_CHARS[b]).join("");
-/** `text` in the pieces `bytePieces` splits, each in GPT-2's characters. */
+/** Returns the pieces `bytePieces` splits `text` into, each as GPT-2
+ * characters. */
 const byteLevel = (text) => bytePieces(text).map(gpt2Bytes);
 
-/** A tokenizer.json's model: how many tokens a word is. */
+/** The model of a tokenizer.json: returns how many tokens a word is. */
 function bpeModel(model, vocab) {
   if (!Array.isArray(model.merges)) throw new Error("BPE tokenizer.json is missing `model.merges`");
   const merges = new Map();
@@ -214,8 +227,8 @@ function wordPieceModel(model, vocab) {
   };
 }
 
-/** The fewest-penalty path through the vocabulary's pieces, as Viterbi
- * finds it, an unknown character a piece of its own. */
+/** Finds the lowest-penalty path through the vocabulary's pieces with the
+ * Viterbi algorithm. An unknown character is a piece of its own. */
 function unigramModel(model) {
   const scores = new Map();
   let longest = 1;
@@ -249,14 +262,15 @@ function unigramModel(model) {
   };
 }
 
-/** Whether `node`, or any object in it, has `field` as `value`. */
+/** Returns whether `node`, or any object inside it, has `field` equal to
+ * `value`. */
 function holds(node, field, value) {
   if (node === null || typeof node !== "object") return false;
   if (!Array.isArray(node) && node[field] === value) return true;
   return Object.values(node).some((child) => holds(child, field, value));
 }
 
-/** The tokenizer of a HuggingFace tokenizer.json. */
+/** Creates the tokenizer for a HuggingFace tokenizer.json. */
 function huggingFace(name, bytes) {
   let root;
   try {
@@ -319,7 +333,7 @@ function huggingFace(name, bytes) {
   }
   const countSegment = (text) => (text ? segment(lowercase ? text.toLowerCase() : text) : 0);
 
-  // An added token is one token, wherever it is
+  // An added token counts as one token wherever it occurs
   const known = new Map();
   function count(text) {
     if (!added.length) return countSegment(text);
@@ -343,8 +357,8 @@ function huggingFace(name, bytes) {
   return counting(name, count);
 }
 
-/** The end of the longest prefix of `text` within `max` tokens by `count`,
- * `least` when not even its first character fits. */
+/** Returns the end of the longest prefix of `text` that is within `max` tokens
+ * according to `count`, or `least` when not even its first character fits. */
 function searchPrefix(text, max, count, least) {
   const at = boundaries(text);
   let [low, high, best] = [1, at.length - 1, least];
@@ -357,18 +371,19 @@ function searchPrefix(text, max, count, least) {
   return best;
 }
 
-/** The tokenizer named `name` that counts a text's tokens with `count`, and
- * finds where a text's prefix or suffix within some tokens ends or starts:
- * the prefix with `prefixWithin` when it knows better. */
+/** Creates the tokenizer named `name`. It counts a text's tokens with `count`,
+ * and finds where the longest prefix or suffix within a token limit ends or
+ * starts. For the prefix it uses `prefixWithin` when the caller supplies a
+ * better method. */
 function counting(name, count, prefixWithin) {
-  /** The end of the longest prefix of `text` within `max` tokens; at least
-   * its first character. */
+  /** Returns the end of the longest prefix of `text` within `max` tokens, and
+   * at least its first character. */
   const prefix = (text, max) => {
     if (!text || max === 0) return 0;
     return count(text) <= max ? text.length : searchPrefix(text, max, count, boundaries(text)[1]);
   };
 
-  /** The start of the longest suffix of `text` within `max` tokens. */
+  /** Returns the start of the longest suffix of `text` within `max` tokens. */
   function suffixWithin(text, max) {
     if (!text || max === 0) return text.length;
     if (count(text) <= max) return 0;
@@ -387,17 +402,18 @@ function counting(name, count, prefixWithin) {
   return { name, count, prefixWithin: prefixWithin ?? prefix, suffixWithin };
 }
 
-/** ReadKnit's estimate of a text's tokens without a vocabulary: a word a
- * token and one more each five letters after its first, a token for each
- * three digits, each ideograph, each four of a symbol repeated, and a break
- * of paragraphs. */
+/** ReadKnit's estimate of a text's token count without a vocabulary: one token
+ * per word plus one for every five letters after its first, one token for every
+ * three digits, one per ideograph, one for every four repetitions of a symbol,
+ * and one per paragraph break. */
 function heuristic() {
   const count = (text) => {
     const chars = [...text];
     let tokens = 0;
     for (let i = 0; i < chars.length; ) {
       const c = chars[i++];
-      /** The characters from `c` on that pass `test`. */
+      /** Returns the length of the run of characters, starting at `c`, that
+       * pass `test`. */
       const run = (test) => {
         const from = i - 1;
         while (i < chars.length && test(chars[i])) i++;
@@ -417,12 +433,13 @@ function heuristic() {
   return counting("heuristic", count);
 }
 
-/** The tokens of `piece` (its bytes, a character each) as byte pairs merge,
- * the pair of the lowest rank first. */
+/** Returns the number of tokens in `piece` (its bytes, one character each)
+ * after byte pairs are merged, lowest-ranked pair first. */
 function bpePieceCount(piece, ranks) {
   if (!piece) return 0;
   if (piece.length === 1 || ranks.has(piece)) return 1;
-  // A huge run of bytes without a break (minified base64) in parts
+  // A very long run of bytes without a break (such as minified base64) is
+  // counted in parts
   if (piece.length > 192) {
     let total = 0;
     for (let i = 0; i < piece.length; i += 128) total += bpePieceCount(piece.slice(i, i + 128), ranks);
@@ -441,8 +458,8 @@ function bpePieceCount(piece, ranks) {
   return parts.length;
 }
 
-/** The tokenizer of a .tiktoken file (cl100k_base, o200k_base, ...): a line
- * a token, its bytes in base64 and its rank. */
+/** Creates the tokenizer for a .tiktoken file (cl100k_base, o200k_base, ...).
+ * Each line is one token: its bytes in base64, then its rank. */
 function tiktoken(name, bytes) {
   const content = decodeUtf8Lossy(bytes);
   if (content.includes("\ufffd")) throw new Error("Invalid UTF-8 in .tiktoken data");
@@ -460,7 +477,8 @@ function tiktoken(name, bytes) {
   });
   if (!ranks.size) throw new Error("The .tiktoken file contains no vocabulary entries");
   const count = (text) => byteLevel(text).reduce((total, piece) => total + bpePieceCount(piece, ranks), 0);
-  /** The pieces of `text` that fit `max`, and as much of the next as fits. */
+  /** Returns the end of the pieces of `text` that fit in `max`, plus as much of
+   * the next piece as fits. */
   const prefixWithin = (text, max) => {
     if (!text || max === 0) return 0;
     let [used, start] = [0, 0];
@@ -478,9 +496,9 @@ function tiktoken(name, bytes) {
   return counting(name, count, prefixWithin);
 }
 
-/** The tokenizer `given` is, `{ name, format, bytes }`: a .tiktoken file or a
- * tokenizer.json as its `format` says, else as its first byte that is not
- * white space does (`{`). */
+/** Loads the tokenizer `given`, `{ name, format, bytes }`: a .tiktoken file or
+ * a tokenizer.json according to its `format`, or otherwise according to its
+ * first byte that is not white space (`{`). */
 function loadTokenizer(given) {
   const name = typeof given.name === "string" && given.name ? given.name : "custom";
   const first = given.bytes.find((b) => ![0x20, 0x09, 0x0a, 0x0c, 0x0d].includes(b));
@@ -491,17 +509,17 @@ function loadTokenizer(given) {
 }
 
 // ---------------------------------------------------------------------------
-// The document's Markdown, as ReadKnit's Markdown writes it, its links as
-// the page gave them and no anchors of its own
+// The document's Markdown, as ReadKnit's Markdown renderer writes it, with
+// links as the page wrote them and no added anchors
 
 const MARKDOWN = new Markdown({ href: (href) => href, linkedAnchors: new Set() });
 const markdown = (blocks) => MARKDOWN.blocks(blocks);
-/** `markdown` in a quote. */
 
 // ---------------------------------------------------------------------------
-// Chunking: blocks into units that fit the budget, units into passages
+// Chunking: blocks are split into units that fit the budget, and units are
+// packed into passages
 
-/** `images` into `out`, each once. */
+/** Adds `images` to `out`, each once. */
 function addImages(out, images) {
   for (const image of images) {
     if (!out.some((had) => had.src === image.src && had.alt === image.alt)) out.push(image);
@@ -509,7 +527,7 @@ function addImages(out, images) {
   return out;
 }
 
-/** The images among `inlines`, each once. */
+/** Returns the images among `inlines`, each once. */
 const imagesOf = (inlines) =>
   addImages([], inlines.filter((inline) => inline.type === "image").map((inline) => ({ src: imageSrcAsIs(inline.source), alt: inline.alt })));
 
@@ -521,7 +539,8 @@ function inlinesOf(blocks) {
 
 const inlinesIn = (content) => inlinesOf([{ type: "paragraph", content }]);
 
-/** The first name a link can land on in `block`; null for none. */
+/** Returns the first name in `block` that a link can point to, or null when
+ * there is none. */
 function firstAnchor(block) {
   const before = block.id || (block.anchors || []).find(Boolean);
   if (before) return before;
@@ -531,7 +550,8 @@ function firstAnchor(block) {
 
 const firstOf = (anchors) => anchors.find((anchor) => anchor !== null) ?? null;
 
-/** A piece of content, as its Markdown and its text, to pack in passages. */
+/** Creates a unit: a piece of content, as Markdown and as text, to pack into
+ * passages. */
 const unit = (markdown, text, path, anchor, images = []) => ({ markdown, text, path, anchor, images });
 const isEmpty = (unit) => !trim(unit.markdown) && !trim(unit.text);
 const joined = (a, b) => (a && b ? `${a}\n\n${b}` : a || b);
@@ -541,7 +561,7 @@ function merged(first, second) {
   return unit(joined(first.markdown, second.markdown), joined(first.text, second.text), second.path, first.anchor ?? second.anchor, images);
 }
 
-/** Prose in sentences, each with the white space after it. */
+/** Splits prose into sentences, each with the white space that follows it. */
 function sentences(text) {
   const out = [];
   const end = /[.!?;]\p{White_Space}+/gu;
@@ -559,8 +579,9 @@ function chunker(tokens, config, document, out) {
   const unitTokens = (unit) => Math.max(count(unit.markdown), count(unit.text));
   const payloadTokens = ([markdown, text]) => Math.max(count(markdown), count(text));
 
-  /** The breadcrumb line of `path` the passage starts with, its deepest
-   * part when the whole costs more than a third of the budget. */
+  /** Returns the breadcrumb line of `path` that a passage starts with. When the
+   * whole path costs more than a third of the budget, it uses the deepest part
+   * of the path instead. */
   function header(path) {
     if (!prepend_heading_path) return null;
     for (let start = 0; start < path.length; start++) {
@@ -582,7 +603,8 @@ function chunker(tokens, config, document, out) {
     return [markdown ? prefix + markdown : trimEnd(prefix), text ? prefix + text : trimEnd(prefix)];
   }
 
-  /** `text` in pieces within `budget`, cut between words where it can be. */
+  /** Splits `text` into pieces within `budget`, between words where possible.
+   */
   function splitPlain(text, budget) {
     const out = [];
     for (let rest = trim(text); rest; ) {
@@ -603,7 +625,8 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** `unit`, or its pieces, each within `budget`: the last resort. */
+  /** Returns `unit`, or its pieces, each within `budget`. This is the last
+   * resort. */
   function enforced(whole, budget) {
     budget = Math.max(budget, 1);
     if (unitTokens(whole) <= budget) return [whole];
@@ -618,7 +641,7 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** `block` in units within `budget`, split along its structure. */
+  /** Splits `block` along its structure into units within `budget`. */
   function decomposed(block, path, anchor, budget) {
     budget = Math.max(budget, 1);
     const whole = blocksUnit([block], path, anchor);
@@ -663,8 +686,8 @@ function chunker(tokens, config, document, out) {
         out.push(table([rows[0], ...rows.slice(i, j)]));
         i = j;
       } else {
-        // The header and this row exceed the budget: the row as text, each
-        // value after its column's name
+        // The header and this row together exceed the budget, so the row is
+        // written as text, with each value after its column's name
         out.push(...linearized(caption, [rows[0], rows[i]], path, anchor, budget));
         i += 1;
       }
@@ -695,7 +718,8 @@ function chunker(tokens, config, document, out) {
     const fenceCost = count(`${fence}${language}\n\n${fence}`);
     if (fenceCost >= budget) return splitPlain(clean, budget).map((slice) => unit(slice, slice, path, anchor));
     const atoms = clean.split("\n").flatMap((line) => (unitTokens(wrap(line)) <= budget ? [line] : splitPlain(line, Math.max(budget - fenceCost - 1, 1))));
-    // Lines packed in fences, broken at a blank line where one is
+    // Lines are packed into fenced blocks, split at a blank line where there is
+    // one
     const out = [];
     for (let i = 0; i < atoms.length; ) {
       let j = i + 1;
@@ -723,7 +747,8 @@ function chunker(tokens, config, document, out) {
         i = fits;
         continue;
       }
-      // An item over the budget: its blocks, the first after its marker
+      // An item over the budget is split into its blocks, with the first one
+      // after the item's marker
       const itemAnchor = firstOf(items[i].map(firstAnchor)) ?? anchor;
       const marker = ordered ? `${start + i}. ` : "- ";
       const inner = Math.max(budget - count(marker) - 1, 1);
@@ -738,7 +763,7 @@ function chunker(tokens, config, document, out) {
   }
 
   function definitionUnits(entries, path, anchor, budget) {
-    // Terms, each run with the descriptions after it
+    // Terms, each run grouped with the descriptions that follow it
     const groups = [];
     for (const entry of entries) {
       const last = groups[groups.length - 1];
@@ -774,8 +799,9 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** Inline content over the budget in units of sentences and whole spans:
-   * a formula, code, a link or an image stays whole where it fits. */
+  /** Splits inline content that is over the budget into units of sentences and
+   * whole spans. A formula, code span, link or image stays whole where it fits.
+   */
   function inlineUnits(content, path, anchor, budget) {
     const atoms = [];
     for (const inline of content) {
@@ -814,9 +840,9 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** The end of `unit` the next passage repeats: its last words within the
-   * overlap, unless it holds a fence or a table, whose end alone would read
-   * wrong. */
+  /** Returns the end of `unit` that the next passage repeats: its last words
+   * within the overlap. Returns null when the unit contains a fence or a table,
+   * because the end of one alone would not read correctly. */
   function overlapTail(unit) {
     if (lines(unit.markdown).some((line) => /^[>\p{White_Space}]*(```|\|)/u.test(line))) return null;
     const tail = (text) => {
@@ -851,7 +877,8 @@ function chunker(tokens, config, document, out) {
         units.push(...decomposed(block, path, active, budget));
         continue;
       }
-      // A heading goes with what follows it: with the whole block, or its first part
+      // A heading stays with what follows it: the whole block, or its first
+      // part
       const headings = pending.map((heading) => heading.block);
       const headingAnchor = firstOf(pending.map((heading) => heading.anchor)) ?? active;
       pending = [];
@@ -864,7 +891,7 @@ function chunker(tokens, config, document, out) {
       let subs = decomposed(block, path, active, budget);
       if (subs.length && unitTokens(merged(heading, subs[0])) <= budget) subs[0] = merged(heading, subs[0]);
       else if (subs.length) {
-        // Split again with room for the heading
+        // Split again, leaving room for the heading
         const [first, ...rest] = decomposed(block, path, active, Math.max(budget - unitTokens(heading) - 1, 1));
         const together = first && merged(heading, first);
         if (together && unitTokens(together) <= budget) subs = [together, ...rest];
@@ -872,7 +899,7 @@ function chunker(tokens, config, document, out) {
       } else if (!isEmpty(heading)) subs = enforced(heading, budget);
       units.push(...subs);
     }
-    // A heading that ends the section
+    // A heading at the end of the section
     if (pending.length) {
       const path = pending[pending.length - 1].path;
       const trailing = blocksUnit(
@@ -885,8 +912,9 @@ function chunker(tokens, config, document, out) {
     if (units.length) pack(section, order, key, units);
   }
 
-  /** The units of a section in passages, each after a breadcrumb line and
-   * the end of the one before it, filled up to the budget. */
+  /** Packs the units of a section into passages. Each passage starts with a
+   * breadcrumb line and the end of the previous passage, and is filled up to
+   * the budget. */
   function pack(section, order, key, units) {
     const { attribution } = section;
     for (let cursor = 0, index = 0; cursor < units.length; index++) {
@@ -909,7 +937,7 @@ function chunker(tokens, config, document, out) {
         own.push(units[cursor]);
       }
       let [markdown, text] = assembled(prefix, [...overlap, ...own]);
-      // Joining may have put a passage a token over
+      // Joining may have pushed a passage one token over the budget
       if (count(markdown) > maxTokens) markdown = trimEnd(markdown.slice(0, tokens.prefixWithin(markdown, maxTokens)));
       if (count(text) > maxTokens) text = trimEnd(text.slice(0, tokens.prefixWithin(text, maxTokens)));
       const anchor = firstOf(own.map((unit) => unit.anchor)) ?? firstOf(overlap.map((unit) => unit.anchor));
@@ -944,8 +972,8 @@ function chunker(tokens, config, document, out) {
   return chunkSection;
 }
 
-/** The document's key in chunk ids: its identifier, as an anchor; else
- * from its title. */
+/** Returns the document's key used in chunk ids: its identifier converted to an
+ * anchor, or otherwise a key derived from its title. */
 const documentKey = (document) => anchorId(document.identifier) || fnv1a(document.details.title).slice(0, 12);
 
 function render(document, capabilities, output) {
@@ -969,8 +997,9 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(document.details.title)}.chunks.jsonl`, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
 }
 
-/** What ReadKnit for Chrome lists the format by, and the options it asks
- * the user for it (its manifest, README.md): what `chunkConfig` reads. */
+/** The manifest for ReadKnit for Chrome: how it lists this format and the
+ * options it asks the user for (see README.md). `chunkConfig` reads these
+ * options. */
 const chrome = {
   group: "embedding",
   action: "Export Chunks",

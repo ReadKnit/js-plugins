@@ -1,6 +1,6 @@
-// `readknit/html`: content as HTML, as ReadKnit's exporters write it (`html`
-// of the `rknit-plugins` crate). What is written is well-formed XHTML, which an
-// EPUB's chapter files must be and every HTML reader reads.
+// `readknit/html`: renders content as HTML, matching ReadKnit's Rust exporters
+// (`html` of the `rknit-plugins` crate). The output is well-formed XHTML, which
+// EPUB chapter files require and every HTML reader accepts.
 
 "use strict";
 
@@ -8,8 +8,8 @@ const { trim } = require("readknit/document");
 
 const STYLE_ELEMENTS = { strong: "strong", emphasis: "em", strikethrough: "del", superscript: "sup", subscript: "sub", keyboard: "kbd" };
 
-/** `text` escaped for XML (`"` too in an attribute), without the characters
- * XML does not allow at all (`push_escaped`). */
+/** Escapes `text` for XML (including `"` inside an attribute) and removes the
+ * characters that XML does not allow at all (`push_escaped`). */
 const escaped = (text, inAttribute = false) =>
   text.replace(/[&<>"\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, (c) =>
     c === '"' ? (inAttribute ? "&quot;" : c) : ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? "",
@@ -17,18 +17,19 @@ const escaped = (text, inAttribute = false) =>
 
 const attribute = (name, value) => ` ${name}="${escaped(value, true)}"`;
 
-/** An empty element that only marks a place, for an anchor the element it
- * names cannot carry itself. */
+/** Returns an empty element that only marks a position. It is used for an
+ * anchor that the element it names cannot carry itself. */
 const anchorMarker = (element, id) => `<${element}${attribute("id", id)}></${element}>`;
 
-/** Every image shown where it is: an asset at its path, any other at its
- * address. */
+/** Uses every image's source unchanged: an asset's path, or any other image's
+ * URL. */
 const imageSrcAsIs = (source) => (source.type === "asset" ? source.path : source.url);
 
-/** The HTML of a section's content, which depends on where its links and
- * images point, which the file it goes in decides: `href(href)` is a
- * link's `href` as the file writes it, `imageSrc(source)` an image's `src`,
- * null for an image the file cannot show, which becomes a link to it. */
+/** Renders a section's content as HTML. Link and image targets depend on the
+ * file the HTML is written to, so the caller supplies them. `href(href)`
+ * returns a link's `href` for that file. `imageSrc(source)` returns an image's
+ * `src`, or null for an image the file cannot show, which is then written as a
+ * link to the image. */
 class Html {
   constructor({ href, imageSrc }) {
     this.href = href;
@@ -39,8 +40,8 @@ class Html {
     return blocks.map((block) => this.block(block)).join("");
   }
 
-  /** `element` opened for `block`, named by its `id`. The block's anchors
-   * mark the place just before it. */
+  /** Opens `element` for `block`, with the block's `id`. The block's anchors
+   * are written as markers immediately before it. */
   open(element, block) {
     const before = (block.anchors ?? []).map((id) => anchorMarker("div", id)).join("");
     return `${before}<${element}${block.id == null ? "" : attribute("id", block.id)}`;
@@ -87,8 +88,8 @@ class Html {
     throw new TypeError(`A block of the type ${block.type}`);
   }
 
-  /** An item's leading paragraph is written as the item's own text, so a
-   * list reads as tightly as its page wrote it. */
+  /** Writes an item's leading paragraph as the item's own text, so that the
+   * list is as tight as on the source page. */
   item(item) {
     const first = item[0];
     if (first === undefined || first.type !== "paragraph") {
@@ -113,7 +114,8 @@ class Html {
       case "code":
         return `<code>${escaped(inline.text)}</code>`;
       case "link":
-        // A link inside a link is not HTML: the inner one is its text
+        // HTML does not allow a link inside a link, so the inner link is
+        // written as its text
         return inLink
           ? this.inlines(inline.content, true)
           : `<a${attribute("href", this.href(inline.href))}>${this.inlines(inline.content, true)}</a>`;
@@ -131,7 +133,7 @@ class Html {
       case "anchor":
         return anchorMarker("span", inline.id);
       case "math": {
-        // A reader that draws no MathML reads its text
+        // A reader that does not render MathML displays its text
         const display = inline.display ? attribute("display", "block") : "";
         const alt = attribute("alttext", (inline.tex ?? "") === "" ? inline.text : inline.tex);
         return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}${alt}>${inline.mathml}</math>`;

@@ -1,13 +1,13 @@
-// Google Docs & Confluence, as a ReadKnit plugin: the document as one
-// self-contained HTML file, with inline CSS, a linked table of contents,
-// every section in reading order with anchors that don't collide, and every
-// image embedded as a `data:` URI, so the file opens or imports cleanly in
-// Google Docs, Confluence, Word or a browser.
+// Google Docs & Confluence, as a ReadKnit plugin. It writes the document as one
+// self-contained HTML file with inline CSS, a linked table of contents, every
+// section in reading order with anchors that do not collide, and every image
+// embedded as a `data:` URI. The file opens or imports cleanly in Google Docs,
+// Confluence, Word or a browser.
 //
-// What it shares with ReadKnit's other formats it takes from the library
-// the extension provides plugins (`require("readknit/<module>")`, library).
-// The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `rknit-wasm` (`ReadKnitPlugin`).
+// Code shared with ReadKnit's other formats comes from the library that the
+// extension provides to plugins (`require("readknit/<module>")`, see the
+// `library` folder). The engine defines the plugin contract (`rknit-api`), and
+// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
 
 "use strict";
 
@@ -44,9 +44,9 @@ const STYLESHEET = [
   "img { max-width: 100%; height: auto; }",
 ].join("");
 
-/** `blocks` as the section displayed `order`th writes them: its ids and
- * anchors named for it, so they don't collide with another section's, and
- * its headings under the chapter's. */
+/** Returns `blocks` as section number `order` writes them. Ids and anchors are
+ * prefixed with the section, so that they do not collide with another
+ * section's. Headings are demoted below the chapter title. */
 function prefixBlocks(blocks, order) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -58,7 +58,8 @@ function prefixBlocks(blocks, order) {
       block.anchors = (block.anchors ?? []).map(prefixed);
       switch (block.type) {
         case "heading":
-          // The book is h1 and a chapter's title h2, so its headings start at h3
+          // The book title is h1 and a chapter title is h2, so the chapter's
+          // headings start at h3
           block.level = Math.min(Math.max(block.level + 1, 3), 6);
           break;
         case "list":
@@ -82,8 +83,9 @@ function prefixBlocks(blocks, order) {
   return copy;
 }
 
-/** A link to a page of the document lands on its section, down to the
- * anchor, named as the section names it. */
+/** Rewrites a link to a page of the document so that it points to that page's
+ * section, including the anchor, under the anchor's prefixed name in that
+ * section. */
 function localizeSingleHtmlHref(links, href) {
   const localized = links.localize(href, "__standalone__");
   const section = /^__sec_([^]*?)__([^]*)$/.exec(localized);
@@ -162,7 +164,8 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(details.title)}.html`, out);
 }
 
-/** What ReadKnit for Chrome lists the format by (its manifest, README.md). */
+/** The manifest for ReadKnit for Chrome: how it lists this format (see
+ * README.md). */
 const chrome = { group: "cloud_docs", action: "Export HTML" };
 
 module.exports = { metadata, render, chrome };

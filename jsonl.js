@@ -1,12 +1,12 @@
-// Sections JSONL, as a ReadKnit plugin: a document as a corpus, one JSON
-// record per section in reading order, with its plain text, its XHTML and
-// what is known of where it comes from.
+// Sections JSONL, as a ReadKnit plugin. It writes a document as a corpus: one
+// JSON record per section in reading order, with the section's plain text, its
+// XHTML and the known details of its source.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`;
-// what it shares with ReadKnit's other formats it takes from the library
-// the extension provides plugins (`require("readknit/<module>")`, library).
-// The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `rknit-wasm` (`ReadKnitPlugin`).
+// A plugin is a script that sets `module.exports` to `{metadata, render}`. Code
+// shared with ReadKnit's other formats comes from the library that the
+// extension provides to plugins (`require("readknit/<module>")`, see the
+// `library` folder). The engine defines the plugin contract (`rknit-api`), and
+// `rknit-wasm` declares it for TypeScript (`ReadKnitPlugin`).
 
 "use strict";
 
@@ -21,8 +21,8 @@ const metadata = {
   version: "0.0.1",
 };
 
-/** One line per section, its keys in the order the JSON object of the
- * format's plugin in Rust (sorted) writes them. */
+/** Writes one line per section. The keys are in the order in which the format's
+ * Rust plugin writes its JSON object (sorted). */
 function render(document, capabilities, output) {
   const html = new Html({ href: (href) => href, imageSrc: imageSrcAsIs });
   const { title, author } = document.details;
@@ -42,7 +42,8 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(title)}.jsonl`, lines.map((line) => `${line}\n`).join(""));
 }
 
-/** What ReadKnit for Chrome lists the format by (its manifest, README.md). */
+/** The manifest for ReadKnit for Chrome: how it lists this format (see
+ * README.md). */
 const chrome = { group: "embedding", action: "Export JSONL" };
 
 module.exports = { metadata, render, chrome };
