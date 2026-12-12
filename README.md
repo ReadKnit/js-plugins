@@ -69,4 +69,4 @@ A new format is a script here and its id in `index.json`; a module the plugins s
 
 ## License
 
-[MIT](LICENSE). The plugins hold no code of another's: [NOTICE.md](NOTICE.md). The license covers ReadKnit's code and nothing it fetches: [ReadKnit's legal page](https://github.com/ReadKnit/rknit/blob/main/LEGAL.md) says whose the pages are, what is the user's to answer for, and where a complaint goes.
+Released under the [MIT License](LICENSE).
