@@ -8,7 +8,7 @@
 // what it shares with ReadKnit's other formats it takes from the library
 // the extension provides plugins (`require("readknit/<module>")`, library).
 // The contract is the engine's (`rknit-api`), declared for TypeScript by
-// `readknit-wasm` (`ReadKnitPlugin`).
+// `rknit-wasm` (`ReadKnitPlugin`).
 
 "use strict";
 
