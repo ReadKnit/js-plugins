@@ -1,31 +1,114 @@
 # ReadKnit JavaScript Plugins
 
-This repository contains ReadKnit's ten built-in export plugins and their shared library modules. Each plugin implements the engine's plugin contract (`metadata` and `render(document, capabilities, output)`); see [rknit/plugins](https://github.com/ReadKnit/rknit/blob/main/plugins/README.md) for the specification.
+The ten export formats ReadKnit for Chrome ships, and the shared modules they use. [ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension) bundles this repository and can install a newer copy from it when you click **Update** in **Settings → Plugins**. A plugin is a plain script. It has no build step and no package dependencies.
 
-[ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension) bundles these plugins and checks this repository for updates so export formats can be improved or added independently of extension releases.
+## Change a format
 
-## Layout
+1. Edit `<id>.js`, or add a new file and append its id to `plugins` in [index.json](index.json). A shared helper goes in `library/<name>.js` and its name goes in `library` in `index.json`. Scripts left out of `index.json` are ignored.
+2. Bump `version` in `index.json` and prepend a `{version, changes: ["..."]}` entry. `changes` is newest first. Bump `metadata.version` in every plugin you edited.
+3. Load the script in the extension to see the files it writes. **Settings → Plugins** accepts a local `.js` file. To try a change to a built-in format, clone this repository next to [ReadKnit/chrome-extension](https://github.com/ReadKnit/chrome-extension) and run `npm run plugins` there. That command copies this directory into the extension when it is at `../js-plugins`.
 
-- [index.json](index.json) lists the current `version`, release notes (`changes`), and every included script:
-  - `plugins`: format IDs in display order, each loaded from `<id>.js`.
-  - `library`: shared modules in `library/<name>.js`, imported by plugins as `require("readknit/<name>")`.
-  - Scripts not listed in `index.json` are ignored by the extension.
-- Each plugin produces the same files and filenames as its Rust counterpart in [rknit/plugins](https://github.com/ReadKnit/rknit/tree/main/plugins).
+The extension's plugin test compares these scripts with saved export digests. It lives in the chrome-extension repository and reads fixture pages from the engine repository. You do not need that test to see what a plugin writes.
 
-## Releases and Updates
+## A plugin
 
-`index.json` assigns a single semantic version to the plugin bundle and lists release notes in `changes` (newest first, each `{version, changes: ["..."]}`).
+A plugin runs in a wrapper that provides `module`, `exports`, and `require`. It has no `import`, no DOM, and no network access of its own. Export `metadata` and `render`.
 
-ReadKnit for Chrome checks `index.json` daily and on demand in **Settings → Plugins**, and only installs an update when the user clicks **Update**. Updates with invalid scripts or unrecognized manifest fields are rejected automatically.
+```js
+const metadata = {
+  id: "outline",
+  name: "Outline",
+  description: "Nested section titles exported as plain text.",
+  version: "1.0.0",
+};
 
-When releasing changes:
-- Bump `version` in `index.json` and prepend a user-facing entry to `changes`.
-- Bump `metadata.version` in every modified plugin.
-- Only use manifest field types supported by currently released extension versions.
+function render(document, capabilities, output) {
+  const lines = (sections, depth) =>
+    sections.flatMap((section) => ["  ".repeat(depth) + section.title, ...lines(section.sections, depth + 1)]);
+  output.write("outline.txt", lines(document.sections, 0).join("\n") + "\n");
+}
 
-## Chrome Extension Manifest
+module.exports = { metadata, render };
+```
 
-Alongside `metadata` and `render`, a plugin may export a `chrome` manifest object read only by ReadKnit for Chrome (it is not part of the engine's plugin contract):
+[markdown.js](markdown.js) is a complete built-in format. Start from it, or from a smaller one such as [jsonl.js](jsonl.js), when the outline is too small for what you are adding.
+
+### Metadata
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Lowercase ASCII letters, digits, and `-`, starting with a letter. The file is `<id>.js`. |
+| `name` | yes | Short name shown in the export dialog. |
+| `description` | yes | One or two sentences. |
+| `version` | yes | Your version string. Bump it when the plugin's output changes. |
+| `icon` | no | SVG or PNG, as a Base64 `data:` URI. |
+| `approved_deps` | no | Extra files the user must approve before export. Each entry is `{id, dependency: {asset_download: {asset_type, source}}}`. `asset_type` is `media`, `json`, or `text`. `source` is `{url}`, `{user_selected_url}`, or `{options_from_website}`. URLs use `https://`. `http://` is allowed only for `localhost`, `127.0.0.1`, and `[::1]`. |
+
+`render(document, capabilities, output)` receives the book and writes the export.
+
+- `capabilities.downloader(id)` returns `{download()}` for an approved dependency's bytes. `id` is the entry's `id` in `approved_deps`.
+- `output.write(path, data)` writes a UTF-8 string or a byte array. A single file whose path contains no `/` is saved under that name. Several files, or any nested path, are packed into one `.zip`.
+- `output.zip(path, files)` writes a zip yourself. `files` is an array of `{path, data}` in the order they should appear.
+- Throw an `Error` to cancel the export. The extension shows the message.
+
+### The document
+
+`document` is the book. It is plain data.
+
+| Field | Meaning |
+| --- | --- |
+| `details` | `{title, author, publisher, description, lang_code}`. Empty string when unknown. `lang_code` is a BCP 47 tag such as `en`. |
+| `identifier` | Stable id for formats that need one, such as EPUB. |
+| `date` | `{day, month, year}` the book was created. Zeros when unknown. |
+| `sections` | Top-level sections in reading order. |
+| `assets` | Images referenced by the book: `{path, mime_type, data}`. `path` uses forward slashes (`Images/chart.png`). `mime_type` is `PNG`, `JPEG`, `SVG`, `GIF`, or `WEBP`. `data` is the file bytes. |
+| `missing` | Pages and images that failed to download: `{address, kind, reason}`. `kind` is `page` or `image`. A failed page still has a placeholder section so the book stays in order. |
+| `reserved` | Sites that asked not to be used for AI training: `{site, file}`. `file` is `robots.txt` or `tdmrep.json`. |
+
+A section is `{title, attribution, blocks, sections}`. `sections` holds its subsections in reading order. `attribution` is `{source, author, site, published, description, language}`, each an empty string when unknown. `source` is the page URL. `published` is the date the page reported, ISO 8601 when the page provided one.
+
+`blocks` are the section's own content, before its subsections. A block has an optional `id`, an `anchors` array of extra ids, and a `type`:
+
+| `type` | Fields |
+| --- | --- |
+| `heading` | `level` (1–6), `content` |
+| `paragraph` | `content` |
+| `list` | `ordered`, `start`, `items` (each item is an array of blocks) |
+| `quote` | `blocks` |
+| `code` | `language` (empty when unset), `text` |
+| `definitions` | `entries`: `{type: "term", content}` or `{type: "description", blocks}` |
+| `table` | `caption`, `rows` of cells `{header, content}` |
+| `rule` | none |
+
+`content` and `caption` are inlines. An inline's `type` is:
+
+| `type` | Fields |
+| --- | --- |
+| `text` | `text` |
+| `styled` | `style` (`strong`, `emphasis`, `strikethrough`, `superscript`, `subscript`, `keyboard`), `content` |
+| `code` | `text` |
+| `link` | `href`, `content` |
+| `image` | `alt`, `source`. `source.type` is `asset` (`path` into `document.assets`) or `remote` (`url`, and `smaller`, other URLs largest first). |
+| `line_break` | none |
+| `anchor` | `id` |
+| `math` | `mathml` (the inside of `<math>`), `tex` (empty when the page had none), `text` (plain fallback), `display` (true when the formula is its own line) |
+
+Prose whitespace is already collapsed. Code blocks and inline code keep their spaces.
+
+## Shared modules
+
+`require("readknit/<name>")` loads `library/<name>.js`. The module comments list every export.
+
+| Module | Use it for |
+| --- | --- |
+| `document` | Reading order (`sectionsInOrder`), placeholder pages (`missingPage`), link rewriting (`Links`), plain text, slugs, dates, and byte/string helpers |
+| `html` | The same blocks and inlines as XHTML (`Html`, `escaped`) |
+| `markdown` | The same blocks and inlines as CommonMark with GFM tables and strikethrough (`Markdown`, `escapeText`, `linkDestination`) |
+| `pkb` | Note titles and YAML strings for the knowledge-base formats (`safeNoteTitle`, `yamlQuote`) |
+
+## Chrome export dialog
+
+The extension, and only the extension, reads an optional `chrome` object on the plugin. Put it next to `metadata` and `render`.
 
 ```js
 const chrome = {
@@ -46,40 +129,31 @@ const chrome = {
 module.exports = { metadata, render, chrome };
 ```
 
-| Field | Description |
-|---|---|
-| `group` | Export dialog section: `reading`, `embedding`, `pkb`, `cloud_docs`, or `plugins`. If omitted on a user-added plugin, inherits any built-in format with the same ID, or defaults to `plugins`. |
-| `action` | Button label when exporting only this format (for example, `Export EPUB`). Defaults to `Export <plugin name>`. |
-| `options` | User-configurable options, as an array of `{group, fields}` entries (`group` is an optional section heading). |
+| Field | Meaning |
+| --- | --- |
+| `group` | Dialog section: `reading`, `embedding`, `pkb`, `cloud_docs`, or `plugins`. A plugin the user added inherits a built-in format with the same id, or `plugins`. |
+| `action` | Button label when this is the only format (for example `Export EPUB`). Defaults to `Export <name>`. |
+| `options` | `{group, fields}` sections. `group` is an optional heading. |
 
-Each field has the shape `{name, desc, required, type}`:
-- `name`: option key read by the plugin (lowercase ASCII letters, digits, and `_`, starting with a letter).
-- `desc`: label displayed next to the input.
-- `required`: optional boolean requiring a value before export.
-- `type`: one of the supported field types below.
+A field is `{name, desc, required, type}`.
 
-| Type | Constraints | Value passed to the plugin |
-|---|---|---|
-| `{number: {min, max, default}}` | Optional integer bounds and default | Integer within `[min, max]` |
-| `{string: {minLength, maxLength, default}}` | Optional length bounds and default | String within `[minLength, maxLength]` |
-| `{bool: {default}}` | Optional boolean default | `true` or `false` |
-| `{tokenizer: {default}}` | Optional tokenizer preset ID (defaults to the heuristic estimate) | `{name, format, bytes}`, or `null` for the heuristic estimate |
+- `name`: key the plugin reads. Lowercase ASCII letters, digits, and `_`, starting with a letter.
+- `desc`: label beside the control.
+- `required`: when true, export waits for a value.
+- `type`: one of the types below.
 
-On export, validated values are saved and passed on `require("readknit-chrome").options` keyed by `name`. Optional `number` and `string` fields with no `default` and no value are omitted; an unset `bool` without a `default` resolves to `false`, and an unset `tokenizer` resolves to `null`.
+| Type | Constraints | Value the plugin receives |
+| --- | --- | --- |
+| `{number: {min, max, default}}` | Optional integer bounds and default | Integer in `[min, max]` |
+| `{string: {minLength, maxLength, default}}` | Optional length bounds and default | String within those lengths |
+| `{bool: {default}}` | Optional default | `true` or `false` |
+| `{tokenizer: {default}}` | Optional tokenizer preset id | `{name, format, bytes}`, or `null` for the heuristic estimate |
 
-Cross-field rules (such as requiring `overlap_tokens` to be smaller than `max_tokens`) are validated by the plugin during `render`; any thrown error cancels the export and is shown to the user.
+Validated values are saved and passed on `require("readknit-chrome").options`, keyed by `name`. An optional `number` or `string` with no default and no value is omitted. A `bool` with no default is `false`. A `tokenizer` with no value is `null`.
 
-## Testing
+Check a rule that involves two fields inside `render` (for example `overlap_tokens` smaller than `max_tokens`). Throw to cancel and show the reason.
 
-These plugins have no build step or dependencies. To run the extension's test suite against a local checkout:
-
-```bash
-git clone https://github.com/ReadKnit/chrome-extension ../chrome-extension
-git clone https://github.com/ReadKnit/rknit ../rknit
-cd ../chrome-extension && scripts/fetch_engine.sh && npm test
-```
-
-To add a format, create `<id>.js` and add its ID to `plugins` in `index.json`. To add a shared module, create `library/<name>.js` and add its name to `library`.
+Use only field types the released extension already accepts. An update with an unknown field is rejected.
 
 ## License
 
