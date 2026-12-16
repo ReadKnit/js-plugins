@@ -1,9 +1,10 @@
 {
-  "version": "0.0.2",
+  "version": "0.0.3",
   "changes": [
+    { "version": "0.0.3", "changes": ["Shared chapter typography, quotes, code and tables across EPUB and standalone HTML."] },
     { "version": "0.0.2", "changes": ["Improved format descriptions and error messages across the export plugins."] },
     { "version": "0.0.1", "changes": ["Initial release of ReadKnit's ten export plugins."] }
   ],
   "plugins": ["epub", "markdown", "jsonl", "chunks", "obsidian", "textpack", "logseq", "roam", "notion", "html"],
-  "library": ["document", "html", "markdown", "pkb"]
+  "library": ["document", "html", "markdown", "pkb", "reader"]
 }
