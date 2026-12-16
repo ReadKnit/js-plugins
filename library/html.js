@@ -114,7 +114,6 @@ class Html {
       case "code":
         return `<code>${escaped(inline.text)}</code>`;
       case "link":
-        // HTML forbids nested `<a>` elements, so unwrap inner links to their content.
         return inLink
           ? this.inlines(inline.content, true)
           : `<a${attribute("href", this.href(inline.href))}>${this.inlines(inline.content, true)}</a>`;
@@ -132,8 +131,6 @@ class Html {
       case "anchor":
         return anchorMarker("span", inline.id);
       case "math": {
-        // Set `alttext` (TeX when available, otherwise plain text) for readers that
-        // do not render MathML.
         const display = inline.display ? attribute("display", "block") : "";
         const alt = attribute("alttext", (inline.tex ?? "") === "" ? inline.text : inline.tex);
         return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display}${alt}>${inline.mathml}</math>`;

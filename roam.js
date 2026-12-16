@@ -70,15 +70,10 @@ function render(document, capabilities, output) {
 
   const sections = sectionsInOrder(document);
   const digits = Math.max(2, String(sections.length).length);
-  // Use a Roam namespace (`Book/NN Section`) for section pages; the numeric
-  // prefix disambiguates sections that share the same title.
   const titles = sections.map((section, at) => `${bookTitle}/${String(at + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`);
   const titleOf = new Map(titles.map((title, at) => [`sec-${at + 1}`, title]));
   const links = new Links(document, (order) => `sec-${order}`);
 
-  // Pre-compute `file#anchor -> uid` mappings. Container blocks (lists, quotes,
-  // definition lists) do not emit their own Roam block, so their anchors land on
-  // the first emitted child block.
   const anchorUid = new Map();
   sections.forEach((section, at) => {
     const file = `sec-${at + 1}`;
@@ -134,8 +129,6 @@ function render(document, capabilities, output) {
             out += link(inline);
             break;
           case "image":
-            // Roam's single-file JSON format cannot bundle local images, so replace
-            // downloaded assets with their alt text.
             out += inline.source.type === "asset" ? trim(inline.alt) : `![${trim(inline.alt)}](${inline.source.url})`;
             break;
           case "line_break":
@@ -199,7 +192,6 @@ function render(document, capabilities, output) {
 
     function tree(blocks) {
       const root = [];
-      // Stack of open `[level, block]` headings receiving subsequent nested blocks.
       const stack = [];
       const place = (node) => (stack.length > 0 ? stack[stack.length - 1][1].children : root).push(node);
       const close = (level) => {
@@ -277,7 +269,6 @@ function render(document, capabilities, output) {
     return tree(section.blocks);
   }
 
-  // Build the book index page with author, description, and nested contents.
   const index = [];
   const { author, description } = document.details;
   if (trim(author) !== "") {
@@ -314,7 +305,6 @@ function render(document, capabilities, output) {
     pages.push({ title: titles[at], "create-time": time, "edit-time": time, children });
   });
 
-  // Omit empty `children` arrays on block nodes.
   const json = JSON.stringify(pages, function (key, value) {
     return key === "children" && value.length === 0 && "uid" in this ? undefined : value;
   }, 2);

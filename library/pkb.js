@@ -36,8 +36,6 @@ function safeNoteTitle(raw, fallback) {
       break;
     }
   }
-  // Strip leading or trailing punctuation left behind by character replacement
-  // (for example, trailing `?` in "What Is a Tally?").
   return cleaned.replace(/^[\p{White_Space}.-]+|[\p{White_Space}.-]+$/gu, "") || fallback;
 }
 

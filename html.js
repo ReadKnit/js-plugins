@@ -48,7 +48,6 @@ function prefixBlocks(blocks, order) {
       block.anchors = (block.anchors ?? []).map(prefixed);
       switch (block.type) {
         case "heading":
-          // Book title is h1 and chapter titles are h2, so section headings start at h3.
           block.level = Math.min(Math.max(block.level + 1, 3), 6);
           break;
         case "list":

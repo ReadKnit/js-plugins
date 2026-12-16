@@ -12,7 +12,6 @@
 
 "use strict";
 
-// Text and encoding primitives matching Rust's `str` and `char` semantics.
 
 const WHITE_SPACE = /\p{White_Space}/u;
 const ALPHANUMERIC = /[\p{Alphabetic}\p{N}]/u;
@@ -71,8 +70,6 @@ function decodeUtf8Lossy(bytes) {
   let out = "";
   for (let i = 0; i < bytes.length; ) {
     const lead = bytes[i];
-    // Expected byte length for `lead` and valid range for its second byte;
-    // any subsequent bytes must be standard UTF-8 continuation bytes (0x80..0xBF).
     const [width, low, high] =
       lead < 0x80 ? [1, 0, 0]
       : lead >= 0xc2 && lead <= 0xdf ? [2, 0x80, 0xbf]
@@ -179,7 +176,6 @@ function decodeBase64(text) {
   return Uint8Array.from(out);
 }
 
-// Document helpers
 
 /** Maps IR asset `mime_type` enum names to MIME media types. */
 const MIME_TYPES = { PNG: "image/png", JPEG: "image/jpeg", SVG: "image/svg+xml", GIF: "image/gif", WEBP: "image/webp" };
@@ -344,8 +340,6 @@ class Links {
     if (found === undefined) {
       return null;
     }
-    // Decode percent-encoded fragments and apply the same sanitization used for
-    // document anchors.
     const hash = href.indexOf("#");
     const id = anchorId(decodeUtf8Lossy(percentDecodeStr(hash === -1 ? "" : href.slice(hash + 1))));
     return { order: found.order, file: found.file, id: id === "" ? null : id };
@@ -375,7 +369,6 @@ function published(section) {
   if (stated === "") {
     return null;
   }
-  // ISO 8601 dates start with YYYY-MM-DD (e.g., "2019-09-02" or "2019-09-02T12:59:44Z").
   const day = /^([0-9]{4})-([0-9]{2})-([0-9]{2})/.exec(stated);
   const [year, month, ofMonth] = day === null ? [] : day.slice(1).map(Number);
   return month >= 1 && month <= 12 && ofMonth >= 1 && ofMonth <= 31

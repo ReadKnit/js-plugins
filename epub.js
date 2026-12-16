@@ -70,7 +70,6 @@ function chapterXhtml(section, label, failed, content, stylesheets) {
   if (host !== null) {
     body += `    <div class="source_host">Source: <a href="${escaped(section.attribution.source, true)}">${escaped(host)}</a></div>\n`;
   }
-  // Author and publication date, displayed on one line.
   const credits = [];
   if (section.attribution.author !== "") {
     credits.push(`By <span class="author">${escaped(section.attribution.author)}</span>`);
@@ -105,10 +104,8 @@ ${body}
  * spine. */
 function contentOpf(document, cover) {
   const { details, date } = document;
-  // EPUB requires a language tag; default to English when unspecified.
   const lang = escaped(details.lang_code || "en", true);
   const day = `${String(date.year).padStart(4, "0")}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
-  // EPUB 3 disallows empty creator, publisher, and date elements; omit when blank.
   let credits = "";
   if (trim(details.author) !== "") {
     credits += `    <dc:creator id="creator">${escaped(details.author)}</dc:creator>\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>\n`;
@@ -123,7 +120,6 @@ function contentOpf(document, cover) {
   let manifest = "";
   let spine = "";
   sections.forEach((section, at) => {
-    // Reading systems only render MathML in chapters declared with `properties="mathml"`.
     let hasMath = false;
     visitInlines(section.blocks, (inline) => (hasMath ||= inline.type === "math"));
     manifest += `\n\t<item id="entry-${at + 1}" href="${chapterPath(at + 1)}" media-type="application/xhtml+xml"${hasMath ? ' properties="mathml"' : ""} />`;
@@ -198,7 +194,6 @@ ${items(document.sections, 3)}      </ol>
 /** Builds the legacy EPUB 2 NCX table of contents (`toc.ncx`). */
 function tocNcx(document) {
   let order = 0;
-  // Recursively builds `<navPoint>` elements and returns `[xml, maxDepth]`.
   const navPoints = (sections, depth) => {
     let out = "";
     let deepest = depth;
@@ -252,7 +247,6 @@ function webpHasAlpha(data) {
  * compatibility with older EPUB readers, updating its file extension. Returns
  * null if decoding is unavailable or fails. */
 async function redrawn(asset) {
-  // Keep WebP images unchanged when no browser image decoder is available.
   if (typeof createImageBitmap !== "function") {
     return null;
   }
@@ -270,8 +264,6 @@ async function redrawn(asset) {
 }
 
 async function render(given, capabilities, output) {
-  // Transcode WebP assets when possible and record remapped paths so chapter
-  // markup references the stored filenames.
   const moved = new Map();
   const assets = await Promise.all(given.assets.map(async (asset) => {
     const drawn = asset.mime_type === "WEBP" ? await redrawn(asset) : null;
@@ -281,9 +273,7 @@ async function render(given, capabilities, output) {
     return drawn ?? asset;
   }));
   const document = { ...given, assets };
-  // Extension-provided book CSS and generated cover image (`{css, cover}`).
   const settings = require("readknit-chrome");
-  // Treat an empty (zero-byte) cover buffer as having no cover.
   const cover = settings.cover?.data?.length ? coverAsset(settings.cover) : null;
   const links = new Links(document, (order) => chapterFile(order));
   const stylesheets = [`../${READER_CSS_PATH}`, `../${BOOK_CSS_PATH}`];
@@ -291,14 +281,11 @@ async function render(given, capabilities, output) {
     const file = chapterFile(at + 1);
     const content = new Html({
       href: (href) => links.localize(href, file),
-      // EPUBs can only display bundled images, so turn remote URLs into links to
-      // the external image.
       imageSrc: (source) => (source.type === "asset" ? `../${moved.get(source.path) ?? source.path}` : source.url.includes("://") ? null : source.url),
     });
     const label = sectionLabel(section, at + 1);
     return [chapterPath(at + 1), chapterXhtml(section, label, missingPage(document, section), content, stylesheets)];
   });
-  // Assemble EPUB archive entries (`mimetype` must be first per the EPUB spec).
   output.zip(`${safeExportStem(document.details.title)}.epub`, [
     ["mimetype", "application/epub+zip"],
     [READER_CSS_PATH, READER_CSS],

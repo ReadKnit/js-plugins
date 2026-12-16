@@ -63,7 +63,6 @@ function chunkConfig() {
   return config;
 }
 
-// Unicode character predicates used by the tokenizers (`c` is a single code point or "").
 const is = (pattern) => (c = "") => pattern.test(c);
 const isAlpha = is(/\p{Alphabetic}/u);
 const isNumber = is(/\p{N}/u);
@@ -89,8 +88,6 @@ function fnv1a(text) {
   return hash.toString(16).padStart(16, "0");
 }
 
-// ---------------------------------------------------------------------------
-// Tokenizers: Hugging Face tokenizer.json, .tiktoken, and the heuristic estimate
 
 /** Splits `text` into pre-tokens using an approximation modeled on
  * `cl100k_base`: contractions, words with a preceding non-newline space or
@@ -210,7 +207,7 @@ function wordPieceModel(model, vocab) {
       while (start < end && !vocab.has((start === 0 ? "" : prefix) + word.slice(start, end))) {
         end -= end - 2 >= start && word.codePointAt(end - 2) > 0xffff ? 2 : 1;
       }
-      if (start === end) return 1; // Unmatched word counts as a single [UNK] token.
+      if (start === end) return 1;
       pieces += 1;
       start = end;
     }
@@ -322,7 +319,6 @@ function huggingFace(name, bytes) {
   }
   const countSegment = (text) => (text ? segment(lowercase ? text.toLowerCase() : text) : 0);
 
-  // Each non-special added token counts as a single token wherever it appears.
   const known = new Map();
   function count(text) {
     if (!added.length) return countSegment(text);
@@ -422,7 +418,6 @@ function heuristic() {
 function bpePieceCount(piece, ranks) {
   if (!piece) return 0;
   if (piece.length === 1 || ranks.has(piece)) return 1;
-  // Split unusually long unbroken byte runs (such as minified base64) into chunks to cap merge cost.
   if (piece.length > 192) {
     let total = 0;
     for (let i = 0; i < piece.length; i += 128) total += bpePieceCount(piece.slice(i, i + 128), ranks);
@@ -489,14 +484,10 @@ function loadTokenizer(given) {
   throw new Error(`Unknown tokenizer format \`${format}\`: expected \`tiktoken\` or \`hugging_face_json\``);
 }
 
-// ---------------------------------------------------------------------------
-// Shared Markdown renderer preserving original links and omitting anchor tags.
 
 const MARKDOWN = new Markdown({ href: (href) => href, linkedAnchors: new Set() });
 const markdown = (blocks) => MARKDOWN.blocks(blocks);
 
-// ---------------------------------------------------------------------------
-// Chunking: decompose blocks into budget-sized units, then pack units into passages.
 
 /** Appends `images` to `out`, deduplicating by `src` and `alt`. */
 function addImages(out, images) {
@@ -660,7 +651,6 @@ function chunker(tokens, config, document, out) {
         out.push(table([rows[0], ...rows.slice(i, j)]));
         i = j;
       } else {
-        // Header plus this row exceeds the budget; fall back to key-value linear text.
         out.push(...linearized(caption, [rows[0], rows[i]], path, anchor, budget));
         i += 1;
       }
@@ -691,7 +681,6 @@ function chunker(tokens, config, document, out) {
     const fenceCost = count(`${fence}${language}\n\n${fence}`);
     if (fenceCost >= budget) return splitPlain(clean, budget).map((slice) => unit(slice, slice, path, anchor));
     const atoms = clean.split("\n").flatMap((line) => (unitTokens(wrap(line)) <= budget ? [line] : splitPlain(line, Math.max(budget - fenceCost - 1, 1))));
-    // Pack lines into fenced code blocks, preferring blank lines as split points.
     const out = [];
     for (let i = 0; i < atoms.length; ) {
       let j = i + 1;
@@ -719,7 +708,6 @@ function chunker(tokens, config, document, out) {
         i = fits;
         continue;
       }
-      // Oversized list item: split into child blocks and attach the item marker to the first.
       const itemAnchor = firstOf(items[i].map(firstAnchor)) ?? anchor;
       const marker = ordered ? `${start + i}. ` : "- ";
       const inner = Math.max(budget - count(marker) - 1, 1);
@@ -734,7 +722,6 @@ function chunker(tokens, config, document, out) {
   }
 
   function definitionUnits(entries, path, anchor, budget) {
-    // Group consecutive terms with the descriptions that follow them.
     const groups = [];
     for (const entry of entries) {
       const last = groups[groups.length - 1];
@@ -847,7 +834,6 @@ function chunker(tokens, config, document, out) {
         units.push(...decomposed(block, path, active, budget));
         continue;
       }
-      // Keep pending headings attached to the following block (or its first split piece).
       const headings = pending.map((heading) => heading.block);
       const headingAnchor = firstOf(pending.map((heading) => heading.anchor)) ?? active;
       pending = [];
@@ -860,7 +846,6 @@ function chunker(tokens, config, document, out) {
       let subs = decomposed(block, path, active, budget);
       if (subs.length && unitTokens(merged(heading, subs[0])) <= budget) subs[0] = merged(heading, subs[0]);
       else if (subs.length) {
-        // Re-split the block with a smaller budget to make room for the heading.
         const [first, ...rest] = decomposed(block, path, active, Math.max(budget - unitTokens(heading) - 1, 1));
         const together = first && merged(heading, first);
         if (together && unitTokens(together) <= budget) subs = [together, ...rest];
@@ -868,7 +853,6 @@ function chunker(tokens, config, document, out) {
       } else if (!isEmpty(heading)) subs = enforced(heading, budget);
       units.push(...subs);
     }
-    // Emit any trailing headings left at the end of the section.
     if (pending.length) {
       const path = pending[pending.length - 1].path;
       const trailing = blocksUnit(
@@ -905,7 +889,6 @@ function chunker(tokens, config, document, out) {
         own.push(units[cursor]);
       }
       let [markdown, text] = assembled(prefix, [...overlap, ...own]);
-      // Joining units can occasionally add a token across boundaries; trim to fit.
       if (count(markdown) > maxTokens) markdown = trimEnd(markdown.slice(0, tokens.prefixWithin(markdown, maxTokens)));
       if (count(text) > maxTokens) text = trimEnd(text.slice(0, tokens.prefixWithin(text, maxTokens)));
       const anchor = firstOf(own.map((unit) => unit.anchor)) ?? firstOf(overlap.map((unit) => unit.anchor));

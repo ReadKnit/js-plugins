@@ -88,7 +88,6 @@ function render(document, capabilities, output) {
   const labels = sections.map(sectionLabel);
   const links = new Links(document, (order) => files[order - 1]);
 
-  // Collect referenced internal anchors so only targeted anchors emit `<a id>` tags.
   const linked = new Map();
   sections.forEach((section, at) =>
     visitInlines(section.blocks, (inline) => {

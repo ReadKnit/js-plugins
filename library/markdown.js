@@ -39,7 +39,6 @@ function escapeText(text) {
     if ("\\`*[]<".includes(c)) {
       out += `\\${c}`;
     } else if (c === "_") {
-      // Underscores inside alphanumeric words do not trigger emphasis in GFM.
       const insideWord = i > 0 && isAlphanumeric(chars[i - 1]) && i + 1 < chars.length && isAlphanumeric(chars[i + 1]);
       out += insideWord ? "_" : "\\_";
     } else {
@@ -81,8 +80,6 @@ const indentContinuationLines = (text, indent) =>
 /** Formats `raw` as an inline code span to be appended after `out`. */
 function codeSpan(raw, out) {
   const text = raw.replace(/[\n\r]/g, " ");
-  // Adjacent backtick code spans would merge into a longer delimiter, so fall
-  // back to an HTML `<code>` element when preceded by a backtick.
   if (out.endsWith("`")) {
     return `<code>${encodeMinimal(text)}</code>`;
   }
@@ -128,7 +125,6 @@ class Markdown {
     const out = [];
     const text = (text) => ({ isList: false, isText: true, text });
     const markup = (text) => ({ isList: false, isText: false, text });
-    // Preceding block anchors are emitted on their own line.
     const before = this.anchors(block.anchors ?? []);
     if (before !== "") {
       out.push(text(before));
@@ -180,8 +176,6 @@ class Markdown {
         throw new TypeError(`Unknown block type: ${block.type}`);
     }
     if (anchor !== "") {
-      // Prepend the anchor to the first line when it is plain text; otherwise place
-      // it on a separate line before the block.
       const first = own[0];
       if (first !== undefined && first.isText) {
         first.text = anchor + first.text;
@@ -202,7 +196,6 @@ class Markdown {
       let body = "";
       for (const block of this.written(item)) {
         if (body !== "") {
-          // Keep nested lists tight immediately below their parent item's text.
           body += block.isList ? "\n" : "\n\n";
         }
         body += block.text;
@@ -252,8 +245,6 @@ class Markdown {
       case "anchor":
         return this.anchors([inline.id]);
       case "math": {
-        // Render math as TeX wrapped in `$` or `$$` for Markdown math extensions;
-        // fall back to plain text when no TeX source is available.
         const tex = splitWhitespace(inline.tex ?? "").join(" ");
         if (tex === "") {
           return escapeText(inline.text);

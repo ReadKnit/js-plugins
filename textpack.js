@@ -86,7 +86,6 @@ function text(document, assets) {
 
   const sections = sectionsInOrder(document);
   const links = new Links(document, (order) => `__sec_${order}__`);
-  // Collect referenced internal anchors so only targeted anchors emit `<a id>` tags.
   const linked = new Set();
   for (const section of sections) {
     visitInlines(section.blocks, (inline) => {
@@ -138,7 +137,6 @@ function text(document, assets) {
 }
 
 function render(document, capabilities, output) {
-  // Store each bundled image under `assets/` by basename, numbering collisions.
   const entries = [];
   const assets = new Map();
   const used = new Set();
@@ -154,7 +152,6 @@ function render(document, capabilities, output) {
     assets.set(asset.path, `assets/${name}`);
   }
   const source = sectionsInOrder(document).map((section) => trim(section.attribution.source)).find((source) => source !== "");
-  // Keep keys sorted alphabetically to match `serde_json` output from Rust.
   const info = {
     creatorIdentifier: "org.ahmed.ReadKnit",
     ...(source === undefined ? {} : { sourceURL: source }),

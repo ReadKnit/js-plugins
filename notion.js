@@ -58,8 +58,6 @@ function notionMarkdown(blocks, file, book, links) {
       Object.assign(inline, { type: "text", text });
     }
   });
-  // Links to other pages drop their fragment (Notion does not follow anchors
-  // across pages). Same-page anchors stay `#id`, and external links are unchanged.
   const href = (address) => {
     const target = links.target(address);
     if (target === null) {
@@ -80,7 +78,6 @@ function render(document, capabilities, output) {
   const sections = sectionsInOrder(document);
   const digits = Math.max(2, String(sections.length).length);
 
-  // Assign nested file paths for each section under its parent section's folder.
   const files = [];
   const paths = (list, folder) =>
     list.forEach((section) => {
@@ -112,7 +109,6 @@ function render(document, capabilities, output) {
   contents(document.sections, 0);
   const entries = [[`${book}.md`, root]];
 
-  // Build `Chapters.csv` metadata database and render each section page.
   let csv = "Order,Title,Author,Published,Source,Page\n";
   sections.forEach((section, at) => {
     const { attribution } = section;

@@ -69,7 +69,6 @@ function indexAnchors(blocks, into) {
 
 function wikilink(stem, subpath, label) {
   const dest = (stem ?? "") + (subpath === null ? "" : `#${subpath}`);
-  // Escape pipes and remove brackets/newlines that would terminate the wikilink alias.
   const clean = trim(label.replaceAll("|", "\\|").replace(/[\n\r[\]]/g, " "));
   return clean === "" || clean === dest ? `[[${dest}]]` : `[[${dest}|${clean}]]`;
 }
@@ -102,7 +101,6 @@ function noteWriter(file, linked, { links, stems, anchors }) {
     if (id === null || text === "") {
       return text;
     }
-    // Obsidian requires block IDs for code blocks, tables, lists, and quotes on a separate line.
     return ["code", "table", "list", "quote"].includes(block.type) ? `${text}\n\n^${id}` : `${text} ^${id}`;
   }
 
@@ -140,7 +138,6 @@ function noteWriter(file, linked, { links, stems, anchors }) {
       for (const inner of item) {
         const text = block(inner);
         if (text !== "") {
-          // Keep nested lists tight immediately below their parent item's text.
           joined += (joined === "" ? "" : inner.type === "list" ? "\n" : "\n\n") + text;
         }
       }
@@ -251,7 +248,6 @@ function render(document, capabilities, output) {
     }),
   );
 
-  // Collect non-heading block IDs referenced by links, grouped by target note.
   const linked = new Map();
   sections.forEach((section, i) =>
     visitInlines(section.blocks, (inline) => {
@@ -292,7 +288,6 @@ function render(document, capabilities, output) {
     output.write(files[i], `${note}\n---\n\n${around.join(" · ")}\n`);
   });
 
-  // Write `_Index.md` (the vault's Map of Content).
   const title = book || "ReadKnit Vault";
   let index = frontmatter({ title, author: trim(details.author), lang: trim(details.lang_code) }, "moc");
   index += `\n# ${escapeText(title)}\n`;

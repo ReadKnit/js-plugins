@@ -175,7 +175,6 @@ function render(document, capabilities, output) {
   const pageNameOf = new Map(files.map((file, i) => [file, pageNames[i]]));
   const links = new Links(document, (order) => files[order - 1]);
 
-  // Collect anchor IDs targeted by internal links, grouped by destination file.
   const linked = new Map(files.map((file) => [file, new Set()]));
   sections.forEach((section, i) =>
     visitInlines(section.blocks, (inline) => {
@@ -189,7 +188,6 @@ function render(document, capabilities, output) {
     }),
   );
 
-  // Plan bullets per section and assign deterministic `id::` UUIDs to linked anchors.
   const anchorUuids = new Map();
   const plans = sections.map((section, i) => {
     const bullets = planBullets(section.blocks, 0, [], []);
@@ -208,7 +206,6 @@ function render(document, capabilities, output) {
     return bullets;
   });
 
-  // Write the book index page with properties, description, and nested contents.
   let root = `title:: ${cleanProperty(bookName)}\ntags:: readknit, book\n`;
   if (trim(details.author) !== "") {
     root += `author:: ${cleanProperty(details.author)}\n`;
@@ -253,7 +250,6 @@ function render(document, capabilities, output) {
     if (missing !== undefined) {
       bullets.push(formatBullet(0, "", `**This page couldn't be read.** ${escapeText(missing.reason)}`, null));
     }
-    // Resolve internal links to a `((uuid))` block ref when anchored, otherwise to a `[[page]]` link.
     const target = (to, anchor) => {
       const uuid = anchor === "" ? undefined : anchorUuids.get(`${to}\n${anchor}`);
       if (uuid !== undefined) {
