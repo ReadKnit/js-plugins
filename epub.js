@@ -1,11 +1,3 @@
-// EPUB 3 export plugin for ReadKnit. Writes one XHTML chapter per section,
-// an EPUB 3 navigation document (`nav.xhtml`), a legacy NCX table of contents
-// (`toc.ncx`), the reader stylesheet, MathML, and bundled images.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`). Custom book CSS and cover
-// image data are supplied by ReadKnit for Chrome via `require("readknit-chrome")`.
-
 "use strict";
 
 const { Links, MIME_TYPES, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
@@ -31,16 +23,12 @@ const READER_CSS_PATH = "Styles/reader.css";
 const BOOK_CSS_PATH = "Styles/book_stylesheet.css";
 const NAV_PATH = "nav.xhtml";
 const NCX_PATH = "toc.ncx";
-/** Fallback body markup for a section with no content blocks. */
 const BLANK_CHAPTER = "<div>This page has no content.</div>";
 
 const READER_CSS = require("readknit/reader");
 
-/** Supported cover image MIME types by lowercase file extension (PNG, JPEG, SVG). */
 const COVER_TYPES = { png: MIME_TYPES.PNG, jpg: MIME_TYPES.JPEG, jpeg: MIME_TYPES.JPEG, svg: MIME_TYPES.SVG };
 
-/** Wraps a cover image `{ type, data }` as an EPUB asset using the MIME type
- * corresponding to its file extension (`type`). */
 function coverAsset({ type, data }) {
   const extension = type.toLowerCase();
   if (!(extension in COVER_TYPES)) {
@@ -52,13 +40,8 @@ function coverAsset({ type, data }) {
 const chapterFile = (order) => `file-${order}.html`;
 const chapterPath = (order) => `Texts/${chapterFile(order)}`;
 
-/** Returns the display title for a section, falling back to `Section <order>`
- * when blank so every table-of-contents entry is selectable. */
 const sectionLabel = (section, order) => (trim(section.title) === "" ? `Section ${order}` : section.title);
 
-/** Builds the XHTML chapter file for `section` with its heading (`label`),
- * source attribution, optional failure notice (`failed`), rendered body
- * (`content`), and linked `stylesheets`. */
 function chapterXhtml(section, label, failed, content, stylesheets) {
   const title = escaped(label);
   let head = `    <title>${title}</title>\n`;
@@ -99,9 +82,6 @@ ${body}
 </html>`;
 }
 
-/** Builds the EPUB 3 package document (`content.opf`) containing book metadata,
- * the manifest of all bundled files (including `cover`), and the reading-order
- * spine. */
 function contentOpf(document, cover) {
   const { details, date } = document;
   const lang = escaped(details.lang_code || "en", true);
@@ -155,8 +135,6 @@ ${cover === null ? "" : '    <meta name="cover" content="cover-image" />\n'}  </
 </package>`;
 }
 
-/** Builds the EPUB 3 navigation document (`nav.xhtml`) representing the nested
- * table of contents. */
 function navXhtml(document) {
   let order = 0;
   const items = (sections, indent) => {
@@ -191,7 +169,6 @@ ${items(document.sections, 3)}      </ol>
 </html>`;
 }
 
-/** Builds the legacy EPUB 2 NCX table of contents (`toc.ncx`). */
 function tocNcx(document) {
   let order = 0;
   const navPoints = (sections, depth) => {
@@ -230,8 +207,6 @@ function tocNcx(document) {
 </ncx>`;
 }
 
-/** Checks whether a WebP image buffer (`data`) has an alpha channel by reading
- * its VP8X or VP8L header. Simple lossy VP8 files have no alpha channel. */
 function webpHasAlpha(data) {
   const chunk = String.fromCharCode(...data.subarray(12, 16));
   if (chunk === "VP8X") {
@@ -243,9 +218,6 @@ function webpHasAlpha(data) {
   return false;
 }
 
-/** Transcodes a WebP `asset` to PNG (if transparent) or JPEG (if opaque) for
- * compatibility with older EPUB readers, updating its file extension. Returns
- * null if decoding is unavailable or fails. */
 async function redrawn(asset) {
   if (typeof createImageBitmap !== "function") {
     return null;
@@ -299,7 +271,6 @@ async function render(given, capabilities, output) {
   ]);
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "reading", action: "Export EPUB" };
 
 module.exports = { metadata, render, chrome };

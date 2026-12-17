@@ -1,21 +1,3 @@
-// Embedding Chunks export plugin for ReadKnit. Splits a document into
-// token-budgeted passages formatted as JSON Lines for embedding models. Rather
-// than flattening to raw text first, it chunks over the document's section and
-// block structure so each passage:
-// - includes its heading breadcrumb path,
-// - keeps a heading with the block that follows it whenever they fit,
-// - keeps tables, code blocks, list items, and definitions intact when they fit,
-// - repeats table headers and code fences when splitting large blocks,
-// - overlaps with the preceding passage,
-// - records source citations, anchors, and referenced images.
-//
-// Tokens are counted with the user's selected tokenizer, passed via
-// `require("readknit-chrome").options.tokenizer`: a Hugging Face
-// `tokenizer.json` (approximating BPE, WordPiece, and Unigram models), a
-// `.tiktoken` vocabulary file, or `null` for the built-in heuristic estimate.
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const {
@@ -46,14 +28,6 @@ const metadata = {
   version: "0.0.2",
 };
 
-/** Reads and validates the chunking options declared in `chrome.options` and
- * supplied by ReadKnit for Chrome (`require("readknit-chrome").options`):
- * - `max_tokens`: maximum token budget per passage.
- * - `overlap_tokens`: maximum trailing tokens repeated from the prior passage.
- * - `prepend_heading_path`: whether to prepend the heading breadcrumb line.
- * - `include_image_alt`: whether to include image alt text in plain-text output.
- * - `tokenizer`: tokenizer spec `{name, format, bytes}`, or `null` for the
- *   heuristic estimate. */
 function chunkConfig() {
   const config = require("readknit-chrome").options;
   if (config.max_tokens === 0) throw new Error("Max tokens must be at least 1");
@@ -70,10 +44,8 @@ const isCjk = is(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\u
 
 const trimNewlines = (text) => text.replace(/^\n+|\n+$/g, "");
 const asciiLower = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
-/** Returns whether `path` already ends with `title` (ASCII case-insensitive). */
 const endsIn = (path, title) => path.length > 0 && asciiLower(path[path.length - 1]) === asciiLower(title);
 
-/** Returns the UTF-16 start offset of every code point in `text`, plus `text.length`. */
 function boundaries(text) {
   const out = [];
   for (let i = 0; i < text.length; i += text.codePointAt(i) > 0xffff ? 2 : 1) out.push(i);
@@ -81,7 +53,6 @@ function boundaries(text) {
   return out;
 }
 
-/** Returns the 64-bit FNV-1a hash of `text`'s UTF-8 bytes as 16 lowercase hex digits. */
 function fnv1a(text) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of encodeUtf8(text)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
@@ -89,10 +60,6 @@ function fnv1a(text) {
 }
 
 
-/** Splits `text` into pre-tokens using an approximation modeled on
- * `cl100k_base`: contractions, words with a preceding non-newline space or
- * symbol, runs of up to three digits, symbol runs, or whitespace runs (leaving
- * a trailing space attached to the following word). */
 function bytePieces(text) {
   const pieces = [];
   const at = (j) => (j < text.length ? String.fromCodePoint(text.codePointAt(j)) : "");
@@ -121,8 +88,6 @@ function bytePieces(text) {
   return pieces;
 }
 
-/** Splits `text` into BERT-style pre-tokens: words plus individual punctuation
- * marks, symbols, and CJK characters. */
 function punctuatedWords(text) {
   const out = [];
   let word = "";
@@ -141,12 +106,10 @@ function punctuatedWords(text) {
   return out;
 }
 
-/** Splits `text` into SentencePiece-style words prefixed with `▁`. */
 function metaspaceWords(text, prefixSpace) {
   return splitWhitespace(text).map((word, at) => (at === 0 && !prefixSpace && !isWhitespace(text[0]) ? word : `\u2581${word}`));
 }
 
-/** GPT-2 byte-to-Unicode lookup table used by ByteLevel BPE models. */
 const BYTE_CHARS = (() => {
   let shifted = 0;
   return Array.from({ length: 256 }, (_, b) =>
@@ -154,12 +117,9 @@ const BYTE_CHARS = (() => {
   );
 })();
 
-/** Encodes `text`'s UTF-8 bytes as GPT-2 ByteLevel characters (one per byte). */
 const gpt2Bytes = (text) => Array.from(encodeUtf8(text), (b) => BYTE_CHARS[b]).join("");
-/** Splits `text` with `bytePieces` and encodes each piece as GPT-2 ByteLevel characters. */
 const byteLevel = (text) => bytePieces(text).map(gpt2Bytes);
 
-/** Builds a BPE token counter from a `tokenizer.json` `model` object. */
 function bpeModel(model, vocab) {
   if (!Array.isArray(model.merges)) throw new Error("BPE tokenizer.json is missing `model.merges`");
   const merges = new Map();
@@ -215,7 +175,6 @@ function wordPieceModel(model, vocab) {
   };
 }
 
-/** Builds a Unigram token counter using Viterbi decoding; unknown characters count as single tokens. */
 function unigramModel(model) {
   const scores = new Map();
   let longest = 1;
@@ -249,14 +208,12 @@ function unigramModel(model) {
   };
 }
 
-/** Recursively checks whether `node` or any descendant object has `field === value`. */
 function holds(node, field, value) {
   if (node === null || typeof node !== "object") return false;
   if (!Array.isArray(node) && node[field] === value) return true;
   return Object.values(node).some((child) => holds(child, field, value));
 }
 
-/** Builds a tokenizer from a Hugging Face `tokenizer.json` file. */
 function huggingFace(name, bytes) {
   let root;
   try {
@@ -342,8 +299,6 @@ function huggingFace(name, bytes) {
   return counting(name, count);
 }
 
-/** Binary-searches for the longest prefix of `text` fitting within `max` tokens
- * according to `count`, returning `least` if even the first character exceeds `max`. */
 function searchPrefix(text, max, count, least) {
   const at = boundaries(text);
   let [low, high, best] = [1, at.length - 1, least];
@@ -356,17 +311,12 @@ function searchPrefix(text, max, count, least) {
   return best;
 }
 
-/** Wraps a `count(text)` function into a tokenizer object named `name` with
- * binary-search `prefixWithin` and `suffixWithin` helpers (using a custom
- * `prefixWithin` when provided). */
 function counting(name, count, prefixWithin) {
-  /** Returns the end offset of the longest prefix within `max` tokens (at least one code point). */
   const prefix = (text, max) => {
     if (!text || max === 0) return 0;
     return count(text) <= max ? text.length : searchPrefix(text, max, count, boundaries(text)[1]);
   };
 
-  /** Returns the start offset of the longest suffix of `text` within `max` tokens. */
   function suffixWithin(text, max) {
     if (!text || max === 0) return text.length;
     if (count(text) <= max) return 0;
@@ -385,16 +335,12 @@ function counting(name, count, prefixWithin) {
   return { name, count, prefixWithin: prefixWithin ?? prefix, suffixWithin };
 }
 
-/** Built-in heuristic token estimator requiring no vocabulary file: one token
- * per word plus one per five additional letters, one per three digits, one per
- * CJK character, one per four repeated symbols, and one per paragraph break. */
 function heuristic() {
   const count = (text) => {
     const chars = [...text];
     let tokens = 0;
     for (let i = 0; i < chars.length; ) {
       const c = chars[i++];
-      /** Advances past consecutive characters starting at `c` matching `test` and returns the run length. */
       const run = (test) => {
         const from = i - 1;
         while (i < chars.length && test(chars[i])) i++;
@@ -414,7 +360,6 @@ function heuristic() {
   return counting("heuristic", count);
 }
 
-/** Counts BPE tokens in a ByteLevel `piece` by repeatedly merging the lowest-ranked adjacent pair. */
 function bpePieceCount(piece, ranks) {
   if (!piece) return 0;
   if (piece.length === 1 || ranks.has(piece)) return 1;
@@ -436,8 +381,6 @@ function bpePieceCount(piece, ranks) {
   return parts.length;
 }
 
-/** Builds a tokenizer from a `.tiktoken` file (e.g., `cl100k_base`, `o200k_base`),
- * where each line has `<base64-bytes> <rank>`. */
 function tiktoken(name, bytes) {
   const content = decodeUtf8Lossy(bytes);
   if (content.includes("\ufffd")) throw new Error("Invalid UTF-8 in .tiktoken data");
@@ -455,7 +398,6 @@ function tiktoken(name, bytes) {
   });
   if (!ranks.size) throw new Error("The .tiktoken file contains no vocabulary entries");
   const count = (text) => byteLevel(text).reduce((total, piece) => total + bpePieceCount(piece, ranks), 0);
-  /** Returns the end offset of whole pre-tokens fitting within `max`, plus as much of the next piece as fits. */
   const prefixWithin = (text, max) => {
     if (!text || max === 0) return 0;
     let [used, start] = [0, 0];
@@ -473,8 +415,6 @@ function tiktoken(name, bytes) {
   return counting(name, count, prefixWithin);
 }
 
-/** Loads a tokenizer from `{ name, format, bytes }`. Uses `format` when given,
- * or auto-detects `hugging_face_json` vs. `tiktoken` from the first non-whitespace byte (`{`). */
 function loadTokenizer(given) {
   const name = typeof given.name === "string" && given.name ? given.name : "custom";
   const first = given.bytes.find((b) => ![0x20, 0x09, 0x0a, 0x0c, 0x0d].includes(b));
@@ -489,7 +429,6 @@ const MARKDOWN = new Markdown({ href: (href) => href, linkedAnchors: new Set() }
 const markdown = (blocks) => MARKDOWN.blocks(blocks);
 
 
-/** Appends `images` to `out`, deduplicating by `src` and `alt`. */
 function addImages(out, images) {
   for (const image of images) {
     if (!out.some((had) => had.src === image.src && had.alt === image.alt)) out.push(image);
@@ -497,7 +436,6 @@ function addImages(out, images) {
   return out;
 }
 
-/** Extracts unique image `{src, alt}` entries from `inlines`. */
 const imagesOf = (inlines) =>
   addImages([], inlines.filter((inline) => inline.type === "image").map((inline) => ({ src: imageSrcAsIs(inline.source), alt: inline.alt })));
 
@@ -509,7 +447,6 @@ function inlinesOf(blocks) {
 
 const inlinesIn = (content) => inlinesOf([{ type: "paragraph", content }]);
 
-/** Returns the first linkable anchor ID on or inside `block`, or null if none exists. */
 function firstAnchor(block) {
   const before = block.id || (block.anchors || []).find(Boolean);
   if (before) return before;
@@ -519,7 +456,6 @@ function firstAnchor(block) {
 
 const firstOf = (anchors) => anchors.find((anchor) => anchor !== null) ?? null;
 
-/** Creates an atomic chunking unit pairing Markdown, plain text, heading path, anchor, and images. */
 const unit = (markdown, text, path, anchor, images = []) => ({ markdown, text, path, anchor, images });
 const isEmpty = (unit) => !trim(unit.markdown) && !trim(unit.text);
 const joined = (a, b) => (a && b ? `${a}\n\n${b}` : a || b);
@@ -529,7 +465,6 @@ function merged(first, second) {
   return unit(joined(first.markdown, second.markdown), joined(first.text, second.text), second.path, first.anchor ?? second.anchor, images);
 }
 
-/** Splits prose into sentences, keeping trailing whitespace attached to each sentence. */
 function sentences(text) {
   const out = [];
   const end = /[.!?;]\p{White_Space}+/gu;
@@ -547,8 +482,6 @@ function chunker(tokens, config, document, out) {
   const unitTokens = (unit) => Math.max(count(unit.markdown), count(unit.text));
   const payloadTokens = ([markdown, text]) => Math.max(count(markdown), count(text));
 
-  /** Formats the heading breadcrumb prefix for `path`. If the full path exceeds
-   * one-third of the token budget, drops leading ancestors until it fits. */
   function header(path) {
     if (!prepend_heading_path) return null;
     for (let start = 0; start < path.length; start++) {
@@ -570,7 +503,6 @@ function chunker(tokens, config, document, out) {
     return [markdown ? prefix + markdown : trimEnd(prefix), text ? prefix + text : trimEnd(prefix)];
   }
 
-  /** Splits `text` into chunks within `budget` tokens, breaking on whitespace when possible. */
   function splitPlain(text, budget) {
     const out = [];
     for (let rest = trim(text); rest; ) {
@@ -591,7 +523,6 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** Hard-splits `whole` into pieces within `budget` tokens as a last resort. */
   function enforced(whole, budget) {
     budget = Math.max(budget, 1);
     if (unitTokens(whole) <= budget) return [whole];
@@ -606,7 +537,6 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** Splits `block` along its structural boundaries into units fitting within `budget`. */
   function decomposed(block, path, anchor, budget) {
     budget = Math.max(budget, 1);
     const whole = blocksUnit([block], path, anchor);
@@ -757,8 +687,6 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** Splits oversized inline content into units of sentences and atomic inline
-   * spans, keeping formulas, code spans, links, and images whole when they fit. */
   function inlineUnits(content, path, anchor, budget) {
     const atoms = [];
     for (const inline of content) {
@@ -797,9 +725,6 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  /** Extracts the trailing overlap window from `unit` on a word boundary. Returns
-   * null if `unit` contains a code fence or table, whose trailing fragment would
-   * not stand on its own. */
   function overlapTail(unit) {
     if (lines(unit.markdown).some((line) => /^[>\p{White_Space}]*(```|\|)/u.test(line))) return null;
     const tail = (text) => {
@@ -865,8 +790,6 @@ function chunker(tokens, config, document, out) {
     if (units.length) pack(section, order, key, units);
   }
 
-  /** Packs a section's units into passages, prepending the heading breadcrumb and
-   * overlap from the preceding passage up to `maxTokens`. */
   function pack(section, order, key, units) {
     const { attribution } = section;
     for (let cursor = 0, index = 0; cursor < units.length; index++) {
@@ -923,7 +846,6 @@ function chunker(tokens, config, document, out) {
   return chunkSection;
 }
 
-/** Derives a stable document key for chunk IDs from `document.identifier` or a hash of its title. */
 const documentKey = (document) => anchorId(document.identifier) || fnv1a(document.details.title).slice(0, 12);
 
 function render(document, capabilities, output) {
@@ -947,7 +869,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(document.details.title)}.chunks.jsonl`, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
 }
 
-/** Chrome extension manifest declaring export group, button label, and chunking options (see README.md). */
 const chrome = {
   group: "embedding",
   action: "Export Chunks",

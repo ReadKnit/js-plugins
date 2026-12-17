@@ -1,15 +1,3 @@
-// `readknit/document`: shared document helpers used by all export plugins,
-// matching the behavior of ReadKnit's Rust `rknit-api` contract helpers:
-// - traversing sections in reading order,
-// - looking up missing-page placeholders,
-// - extracting plain text from IR content,
-// - rewriting internal links between sections,
-// - formatting publication dates and source hosts,
-// - generating filesystem-safe export filenames.
-//
-// Also provides Unicode-aware text and encoding primitives matching their Rust
-// counterparts.
-
 "use strict";
 
 
@@ -17,27 +5,18 @@ const WHITE_SPACE = /\p{White_Space}/u;
 const ALPHANUMERIC = /[\p{Alphabetic}\p{N}]/u;
 const CONTROL = /\p{Cc}/u;
 
-/** Matches Rust's `char::is_whitespace` (Unicode `White_Space` property). */
 const isWhitespace = (c) => WHITE_SPACE.test(c);
 
-/** Matches Rust's `char::is_alphanumeric` (Unicode `Alphabetic` or `Number`). */
 const isAlphanumeric = (c) => ALPHANUMERIC.test(c);
 
-/** Matches Rust's `char::is_control` (Unicode general category `Cc`). */
 const isControl = (c) => CONTROL.test(c);
 
-/** Matches Rust's `str::trim`, `str::trim_start`, and `str::trim_end` using
- * Unicode `White_Space` (which differs from JavaScript's `String.prototype.trim`). */
 const trim = (text) => text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 const trimStart = (text) => text.replace(/^\p{White_Space}+/u, "");
 const trimEnd = (text) => text.replace(/\p{White_Space}+$/u, "");
 
-/** Matches Rust's `str::split_whitespace`, splitting on runs of Unicode whitespace. */
 const splitWhitespace = (text) => text.split(/\p{White_Space}+/u).filter((word) => word !== "");
 
-/** Matches Rust's `str::lines`, stripping `\n` and `\r\n` terminators. A
- * trailing newline does not produce an empty final line, and a trailing `\r`
- * without `\n` is preserved. */
 function lines(text) {
   const ended = text.split("\n");
   const last = ended.pop();
@@ -45,7 +24,6 @@ function lines(text) {
   return last === "" ? all : [...all, last];
 }
 
-/** Encodes `text` as UTF-8 bytes (matching Rust's `str::as_bytes`). */
 function encodeUtf8(text) {
   const bytes = [];
   for (const c of text) {
@@ -63,8 +41,6 @@ function encodeUtf8(text) {
   return Uint8Array.from(bytes);
 }
 
-/** Decodes `bytes` as UTF-8, matching Rust's `String::from_utf8_lossy`. Each
- * maximal invalid byte subsequence is replaced with U+FFFD. */
 function decodeUtf8Lossy(bytes) {
   const between = (b, low, high) => b !== undefined && b >= low && b <= high;
   let out = "";
@@ -101,8 +77,6 @@ function decodeUtf8Lossy(bytes) {
   return out;
 }
 
-/** Percent-decodes `text` into raw bytes, matching
- * `percent_encoding::percent_decode_str` (`%XX` hex sequences become bytes). */
 function percentDecodeStr(text) {
   const bytes = encodeUtf8(text);
   const hex = (b) => (b >= 0x30 && b <= 0x39 ? b - 0x30 : b >= 0x41 && b <= 0x46 ? b - 0x37 : b >= 0x61 && b <= 0x66 ? b - 0x57 : -1);
@@ -119,14 +93,11 @@ function percentDecodeStr(text) {
   return Uint8Array.from(out);
 }
 
-/** Escapes `&`, `<`, `>`, `"`, and `'` as HTML entities (matching
- * `htmlescape::encode_minimal`). */
 const encodeMinimal = (text) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]);
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/** Encodes `bytes` as standard padded base64 (RFC 4648). */
 function encodeBase64(bytes) {
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
@@ -137,8 +108,6 @@ function encodeBase64(bytes) {
   return out;
 }
 
-/** Decodes padded base64 `text` into bytes, returning null if the input is
- * malformed or contains padding before the final block. */
 function decodeBase64(text) {
   if (text.length % 4 !== 0) {
     return null;
@@ -177,11 +146,8 @@ function decodeBase64(text) {
 }
 
 
-/** Maps IR asset `mime_type` enum names to MIME media types. */
 const MIME_TYPES = { PNG: "image/png", JPEG: "image/jpeg", SVG: "image/svg+xml", GIF: "image/gif", WEBP: "image/webp" };
 
-/** Flattens `document.sections` (including nested subsections) in reading order.
- * A section's 1-based index in the returned array is its display order. */
 function sectionsInOrder(document) {
   const out = [];
   const collect = (sections) =>
@@ -193,20 +159,14 @@ function sectionsInOrder(document) {
   return out;
 }
 
-/** Returns the `document.missing` entry if `section` is a placeholder for a
- * page that failed to load, or undefined otherwise. */
 const missingPage = (document, section) =>
   document.missing.find((item) => item.kind === "page" && item.address === section.attribution.source);
 
-/** Sanitizes `raw` into a cross-format anchor ID containing only ASCII letters,
- * digits, `-`, `_`, and `.`, prefixed with `id-` if it does not start with a
- * letter. */
 function anchorId(raw) {
   const cleaned = [...trim(raw)].map((c) => (/^[A-Za-z0-9_.-]$/.test(c) ? c : "-")).join("");
   return cleaned === "" || /^[A-Za-z]/.test(cleaned) ? cleaned : `id-${cleaned}`;
 }
 
-/** Visits every inline in `content`, recursing into styled spans and links. */
 function visitContent(content, visit) {
   for (const inline of content) {
     visit(inline);
@@ -216,8 +176,6 @@ function visitContent(content, visit) {
   }
 }
 
-/** Visits every inline in `blocks` in reading order. The `visit` callback may
- * mutate inlines in place (matching Rust's `visit_inlines_mut`). */
 function visitInlines(blocks, visit) {
   for (const block of blocks) {
     switch (block.type) {
@@ -242,8 +200,6 @@ function visitInlines(blocks, visit) {
   }
 }
 
-/** Extracts plain text from `content`, stripping markup. Images are represented
- * by their alt text unless the `alt` flag is false. */
 function inlinesText(content, alt = true) {
   let out = "";
   let afterImage = false;
@@ -279,8 +235,6 @@ function inlinesText(content, alt = true) {
   return out;
 }
 
-/** Extracts plain text from `blocks`, separating top-level blocks with blank
- * lines. Image alt text is omitted when `alt` is false. */
 function plainText(blocks, alt = true) {
   const inlines = (content) => inlinesText(content, alt);
   const text = (block) => {
@@ -306,8 +260,6 @@ function plainText(blocks, alt = true) {
   return blocks.map(text).filter((part) => part !== "").join("\n\n");
 }
 
-/** Normalizes a page URL and strips its fragment so it matches URLs resolved
- * against a page (for example, adding a trailing slash to a bare origin). */
 function pageKey(address) {
   try {
     const url = new URL(address);
@@ -318,10 +270,6 @@ function pageKey(address) {
   }
 }
 
-/** Rewrites internal links between sections for multi-file exporters. Links to
- * pages in the document are rewritten to the target section's file (preserving
- * fragments), while external links are left unchanged. `fileOf(order, section)`
- * returns the output filename for a section's 1-based display order. */
 class Links {
   constructor(document, fileOf) {
     this.files = new Map();
@@ -332,9 +280,6 @@ class Links {
     });
   }
 
-  /** Resolves `href` to `{order, file, id}` if it targets a page in the document,
-   * or null otherwise. `id` is the sanitized fragment anchor, or null when the
-   * link targets the page itself. */
   target(href) {
     const found = this.files.get(pageKey(href));
     if (found === undefined) {
@@ -345,7 +290,6 @@ class Links {
     return { order: found.order, file: found.file, id: id === "" ? null : id };
   }
 
-  /** Rewrites `href` relative to `file`, leaving external URLs unchanged. */
   localize(href, file) {
     const target = this.target(href);
     if (target === null) {
@@ -360,10 +304,6 @@ class Links {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** Parses `section`'s publication date as `{text, date}`, or returns null if
- * none is present. ISO 8601 dates are formatted as `text` (e.g., "2 September
- * 2019") with `date` set to `YYYY-MM-DD`; other date strings are returned as
- * `text` with `date: null`. */
 function published(section) {
   const stated = trim(section.attribution.published);
   if (stated === "") {
@@ -376,7 +316,6 @@ function published(section) {
     : { text: stated, date: null };
 }
 
-/** Converts a section title into a filesystem-safe lowercase slug. */
 function slug(title) {
   let slug = "";
   for (const c of title) {
@@ -393,8 +332,6 @@ function slug(title) {
   return slug === "" ? "chapter" : slug;
 }
 
-/** Extracts the hostname from `section`'s source URL for attribution, or
- * returns null when unavailable (for example, `file:` URLs). */
 function sourceHost(section) {
   try {
     return new URL(section.attribution.source).hostname || null;
@@ -403,8 +340,6 @@ function sourceHost(section) {
   }
 }
 
-/** Builds a single-line, filesystem-safe filename stem from `title`, matching
- * Rust's `safe_export_stem`. */
 function safeExportStem(title) {
   let cleaned = "";
   let length = 0;

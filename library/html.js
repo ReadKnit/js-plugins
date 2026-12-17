@@ -1,15 +1,9 @@
-// `readknit/html`: renders IR blocks and inlines as well-formed XHTML, matching
-// ReadKnit's Rust `html` module in `rknit-plugins`. Well-formed XHTML is
-// required for EPUB chapters and accepted by all HTML browsers and importers.
-
 "use strict";
 
 const { trim } = require("readknit/document");
 
 const STYLE_ELEMENTS = { strong: "strong", emphasis: "em", strikethrough: "del", superscript: "sup", subscript: "sub", keyboard: "kbd" };
 
-/** Escapes `text` for XML (escaping `"` when `inAttribute` is true) and strips
- * characters disallowed in XML 1.0 (matching Rust's `push_escaped`). */
 const escaped = (text, inAttribute = false) =>
   text.replace(/[&<>"\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, (c) =>
     c === '"' ? (inAttribute ? "&quot;" : c) : ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? "",
@@ -17,19 +11,10 @@ const escaped = (text, inAttribute = false) =>
 
 const attribute = (name, value) => ` ${name}="${escaped(value, true)}"`;
 
-/** Builds an empty `<element id="...">` anchor marker for positions whose target
- * element cannot carry the `id` attribute itself. */
 const anchorMarker = (element, id) => `<${element}${attribute("id", id)}></${element}>`;
 
-/** Returns each image's original source unchanged: the asset path for bundled
- * images, or the external URL for remote images. */
 const imageSrcAsIs = (source) => (source.type === "asset" ? source.path : source.url);
 
-/** Renders section blocks as XHTML. Because link and image paths depend on the
- * output format, callers supply two callbacks:
- * - `href(url)`: rewrites a link target for the current file.
- * - `imageSrc(source)`: returns an image's `src` attribute, or null to render
- *   the image as a fallback hyperlink instead. */
 class Html {
   constructor({ href, imageSrc }) {
     this.href = href;
@@ -40,8 +25,6 @@ class Html {
     return blocks.map((block) => this.block(block)).join("");
   }
 
-  /** Opens `<element>` with `block.id`, emitting any preceding block anchors as
-   * empty `<div>` markers immediately before it. */
   open(element, block) {
     const before = (block.anchors ?? []).map((id) => anchorMarker("div", id)).join("");
     return `${before}<${element}${block.id == null ? "" : attribute("id", block.id)}`;
@@ -88,8 +71,6 @@ class Html {
     throw new TypeError(`Unknown block type: ${block.type}`);
   }
 
-  /** Inlines a list item's leading paragraph directly inside `<li>` to keep tight
-   * lists faithful to the source page. */
   item(item) {
     const first = item[0];
     if (first === undefined || first.type !== "paragraph") {

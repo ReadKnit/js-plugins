@@ -1,13 +1,3 @@
-// Roam Research export plugin for ReadKnit. Writes a single `.roam.json` graph
-// containing a book index page and one namespaced page per section. Blocks nest
-// under their headings, tables use Roam's nested `{{[[table]]}}` cell chains,
-// math uses `$$tex$$`, and emphasis uses `__italic__`. Every block receives a
-// deterministic 9-character `uid` so internal anchor links resolve to `((uid))`
-// block references.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, encodeUtf8, inlinesText, missingPage, safeExportStem, sectionsInOrder, splitWhitespace, trim, visitInlines } =
@@ -27,7 +17,6 @@ const UID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 const U64 = (1n << 64n) - 1n;
 const rotateLeft = (x, by) => ((x << BigInt(by)) | (x >> BigInt(64 - by))) & U64;
 
-/** Derives a deterministic 9-character Roam block `uid` from `docKey`, `scope`, and `key`. */
 function makeUid(docKey, scope, key) {
   let h1 = 0xcbf29ce484222325n;
   let h2 = 0x84222325cbf29ce4n;
@@ -44,7 +33,6 @@ function makeUid(docKey, scope, key) {
   return uid;
 }
 
-/** Converts `document.date` to UTC epoch milliseconds, defaulting to 2026-01-01 if unset. */
 function epochMs({ year, month, day }) {
   if (year < 1970 || month === 0 || day === 0) {
     return 1767225600000;
@@ -57,7 +45,6 @@ function epochMs({ year, month, day }) {
   return (era * 146097 + doe - 719468) * 86400000;
 }
 
-/** Collects all inline anchor IDs within `blocks` into `ids`. */
 const anchorsIn = (blocks, ids) => visitInlines(blocks, (inline) => inline.type === "anchor" && inline.id !== "" && ids.push(inline.id));
 
 const STYLES = { strong: "**", emphasis: "__", strikethrough: "~~", superscript: "^^", subscript: "", keyboard: "`" };
@@ -106,7 +93,6 @@ function render(document, capabilities, output) {
     plan(section.blocks);
   });
 
-  /** Builds the Roam block tree for `section`, nesting content under headings. */
   function sectionBlocks(section, file) {
     let written = 0;
     let extra = 0;
@@ -144,7 +130,6 @@ function render(document, capabilities, output) {
       return out;
     }
 
-    /** Rewrites internal links to `((uid))` block references or `[[page]]` links. */
     function link({ href, content }) {
       const label = trim(inlinesText(content));
       const local = links.localize(href, file);
@@ -164,7 +149,6 @@ function render(document, capabilities, output) {
       return `[${label || href}](${local})`;
     }
 
-    /** Formats a table as Roam's `{{[[table]]}}` block, chaining cells per row as nested children. */
     function table(uid, caption, rows) {
       const rowBlocks = [];
       for (const row of rows) {
@@ -182,7 +166,6 @@ function render(document, capabilities, output) {
       return block(uid, label === "" ? "{{[[table]]}}" : `{{[[table]]}} ${label}`, undefined, rowBlocks);
     }
 
-    /** Attaches `prefix` to the first node and nests any remaining nodes as its children. */
     const gathered = (nodes, prefix) => {
       const [first, ...rest] = nodes;
       first.string = prefix + first.string;
@@ -311,7 +294,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(document.details.title)}.roam.json`, json);
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "pkb", action: "Export Roam JSON" };
 
 module.exports = { metadata, render, chrome };

@@ -1,11 +1,3 @@
-// GitHub Markdown export plugin for ReadKnit. Writes a folder of Markdown
-// files: `README.md` with the table of contents, one file per section in
-// reading order with previous/next navigation links, and downloaded images at
-// their stored asset paths.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, missingPage, published, sectionsInOrder, slug, sourceHost, trim, visitInlines } = require("readknit/document");
@@ -19,17 +11,12 @@ const metadata = {
   version: "0.0.2",
 };
 
-/** Root index filename containing book metadata and the table of contents. */
 const INDEX_FILE = "README.md";
 
 const link = (text, destination) => `[${escapeText(text)}](${linkDestination(destination)})`;
 
-/** Returns the display title for a section, falling back to `Section <n>` when
- * blank so every table-of-contents link has visible text. */
 const sectionLabel = (section, at) => (trim(section.title) === "" ? `Section ${at + 1}` : section.title);
 
-/** Renders a single section file with its heading (`label`), attribution line,
- * optional failure notice (`failed`), and Markdown body. */
 function sectionFile(section, label, failed, file, links, linked) {
   let out = `# ${escapeText(label)}\n`;
   const host = sourceHost(section);
@@ -52,8 +39,6 @@ function sectionFile(section, label, failed, file, links, linked) {
   return out;
 }
 
-/** Renders `README.md` with the book's metadata and a nested table of contents
- * linking to each section file. */
 function index(document, files, labels) {
   const { title, author, description } = document.details;
   let out = `# ${escapeText(title)}\n`;
@@ -75,8 +60,6 @@ function index(document, files, labels) {
   return out;
 }
 
-/** Generates zero-padded, slugged filenames for every section in reading order
- * (for example, `03-title.md`). */
 function sectionFiles(sections) {
   const digits = Math.max(2, String(sections.length).length);
   return sections.map((section, at) => `${String(at + 1).padStart(digits, "0")}-${slug(section.title)}.md`);
@@ -120,7 +103,6 @@ function render(document, capabilities, output) {
   }
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "reading", action: "Export Markdown" };
 
 module.exports = { metadata, render, chrome };

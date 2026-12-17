@@ -1,12 +1,3 @@
-// Standalone HTML export plugin for ReadKnit (Google Docs & Confluence). Writes
-// a single self-contained HTML file with inline CSS, a linked table of contents,
-// all sections in reading order with collision-free anchors, and downloaded
-// images embedded as `data:` URIs. Imports cleanly into Google Docs, Confluence,
-// Word, and web browsers.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, MIME_TYPES, encodeBase64, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
@@ -34,9 +25,6 @@ const STYLESHEET = [
   "@media (prefers-color-scheme: dark) { nav.book-toc { background: #2b2b2b; } .book-meta, .chapter-credits { color: #bdbdc4; } }",
 ].join("");
 
-/** Clones `blocks` for section `order`, prefixing IDs and anchors with
- * `s<order>-` to avoid cross-section collisions and demoting headings below the
- * chapter heading (`h2`). */
 function prefixBlocks(blocks, order) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -71,8 +59,6 @@ function prefixBlocks(blocks, order) {
   return copy;
 }
 
-/** Rewrites internal document links to single-page anchors (`#section-<order>`
- * or `#s<order>-<anchor>`), leaving external links unchanged. */
 function localizeSingleHtmlHref(links, href) {
   const localized = links.localize(href, "__standalone__");
   const section = /^__sec_([^]*?)__([^]*)$/.exec(localized);
@@ -151,7 +137,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(details.title)}.html`, out);
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "cloud_docs", action: "Export HTML" };
 
 module.exports = { metadata, render, chrome };

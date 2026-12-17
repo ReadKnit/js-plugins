@@ -1,14 +1,3 @@
-// Logseq export plugin for ReadKnit. Writes a Logseq graph with a book index
-// (`pages/<Book>.md`) and one namespaced page per section
-// (`pages/<Book>___<NN> <Section>.md`, corresponding to `[[<Book>/<NN> <Section>]]`).
-// Each page is formatted as an outliner tree where blocks nest under headings
-// and follow-up blocks inside a list item nest under its first bullet. Internal
-// anchor links resolve to `((<uuid>))` block references using deterministic
-// `id::` properties, and bundled images are stored under `assets/`.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, encodeUtf8, lines, missingPage, sectionsInOrder, trim, visitInlines } = require("readknit/document");
@@ -25,7 +14,6 @@ const metadata = {
 
 const cleanProperty = (value) => trim(value.replace(/[\n\r]/g, " "));
 
-/** Derives a deterministic UUID v4-formatted ID for Logseq `id::` and `((<uuid>))` block refs. */
 function deterministicUuid(docKey, file, anchor) {
   const fnv64 = (seed, parts) => {
     let h = seed;
@@ -50,11 +38,6 @@ function deterministicUuid(docKey, file, anchor) {
   ].join("-");
 }
 
-/** Formats a block's Markdown (`block`, prefixed with optional list `number`)
- * as a Logseq outliner bullet at `depth`. When `uuid` is set, places `id::`
- * after the first line if it starts with plain text, or before the first line
- * for code fences, tables, and blockquotes so the property does not break
- * leading Markdown syntax. */
 function formatBullet(depth, number, block, uuid) {
   const tabs = "\t".repeat(depth);
   const all = lines(number + block);
@@ -69,10 +52,8 @@ function formatBullet(depth, number, block, uuid) {
   return [`${tabs}- ${first}`, ...rest.map((line) => (line === "" ? "" : `${tabs}  ${line}`))].join("\n");
 }
 
-/** Returns a block's own anchor IDs (`block.id` and `block.anchors`). */
 const namesOf = (block) => [block.id, ...(block.anchors ?? [])].filter((id) => id != null && id !== "");
 
-/** Collects all block and inline anchor IDs within `block` into `into`. */
 function anchorsIn(block, into) {
   into.push(...namesOf(block));
   const anchor = (inline) => inline.type === "anchor" && inline.id !== "" && into.push(inline.id);
@@ -93,10 +74,6 @@ function anchorsIn(block, into) {
   }
 }
 
-/** Converts `blocks` into a flat list of outliner bullets (`{depth, number, block, anchors}`).
- * Content nests under preceding headings, list items attach trailing blocks
- * under their first bullet, and anchors on lists or horizontal rules carry over
- * to the next emitted bullet. */
 function planBullets(blocks, baseDepth, pending, out) {
   const headings = [];
   const bullet = (depth, number, block) => {
@@ -131,16 +108,11 @@ function planBullets(blocks, baseDepth, pending, out) {
 
 const isLocal = (href) => !href.includes("://") && !href.startsWith("mailto:");
 
-/** Splits `local` on its first `#` into `[targetFile, anchor]`, defaulting empty file parts to `file`. */
 function splitLocal(local, file) {
   const hash = local.indexOf("#");
   return hash === -1 ? [local, ""] : [local.slice(0, hash) || file, local.slice(hash + 1)];
 }
 
-/** Renders `block` as Markdown for `file`, adjusting asset paths to `../assets/`
- * and rewriting local links via `target(to, anchor)` (leaving them unchanged
- * when `target` returns null). Placeholder tokens protect Logseq refs from
- * Markdown escaping until post-processing. */
 function bulletMarkdown(block, file, links, target) {
   const [copy] = JSON.parse(JSON.stringify([block]));
   const targets = [];
@@ -274,7 +246,6 @@ function render(document, capabilities, output) {
   }
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "pkb", action: "Export Logseq" };
 
 module.exports = { metadata, render, chrome };

@@ -1,10 +1,3 @@
-// Sections JSONL export plugin for ReadKnit. Writes a JSON Lines corpus with
-// one record per section in reading order, containing plain text, XHTML, and
-// source metadata.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { plainText, safeExportStem, sectionsInOrder } = require("readknit/document");
@@ -18,8 +11,6 @@ const metadata = {
   version: "0.0.2",
 };
 
-/** Writes one JSON object per section, with keys sorted alphabetically to match
- * the Rust plugin's byte-for-byte output. */
 function render(document, capabilities, output) {
   const html = new Html({ href: (href) => href, imageSrc: imageSrcAsIs });
   const { title, author } = document.details;
@@ -39,7 +30,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(title)}.jsonl`, lines.map((line) => `${line}\n`).join(""));
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "embedding", action: "Export JSONL" };
 
 module.exports = { metadata, render, chrome };

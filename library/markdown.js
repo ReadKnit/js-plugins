@@ -1,27 +1,13 @@
-// `readknit/markdown`: renders IR content as CommonMark with GFM tables and
-// strikethrough, matching ReadKnit's Rust `markdown` module in `rknit-plugins`:
-// - `Markdown`: renders IR blocks and inlines.
-// - `escapeText`: escapes text so Markdown displays it literally.
-// - `escapeLineStart`: escapes leading syntax that would start a block construct.
-// - `codeSpan`: formats an inline code span safely.
-// - `linkDestination`: percent-encodes characters that would terminate a URL.
-// - `STYLE_MARKERS`: delimiter pairs for inline text styles.
-// - `quoted`: prefixes lines with blockquote markers.
-// - `fence` and `fenced`: compute safe code fences and format fenced code blocks.
-
 "use strict";
 
 const { encodeMinimal, isAlphanumeric, lines, splitWhitespace, trim, trimEnd } = require("readknit/document");
 
-/** Private-use sentinel for hard line breaks during inline assembly; each block
- * context converts it into its own line-break syntax. */
 const LINE_BREAK = "\uE000";
 
 const ENTITY = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g;
 const ORDERED_MARKER = /^([0-9]+)([.)])(\p{White_Space}|$)/u;
 const RULE_LIKE = /^(=+|-+)\p{White_Space}*$/u;
 
-/** Opening and closing delimiter pairs `[open, close]` for each inline style. */
 const STYLE_MARKERS = {
   strong: ["**", "**"],
   emphasis: ["*", "*"],
@@ -31,7 +17,6 @@ const STYLE_MARKERS = {
   keyboard: ["<kbd>", "</kbd>"],
 };
 
-/** Escapes Markdown syntax characters in `text` so it renders literally. */
 function escapeText(text) {
   const chars = [...text];
   let out = "";
@@ -48,15 +33,11 @@ function escapeText(text) {
   return out.replace(ENTITY, "&amp;$1;");
 }
 
-/** Percent-encodes characters that would break a Markdown link destination. */
 const linkDestination = (url) =>
   trim(url).replaceAll(" ", "%20").replaceAll("(", "%28").replaceAll(")", "%29").replaceAll("<", "%3C").replaceAll(">", "%3E");
 
-/** Splits assembled inline text on `LINE_BREAK` sentinels and trims each line. */
 const inlineLines = (raw) => raw.split(LINE_BREAK).map(trim);
 
-/** Escapes leading characters that Markdown would otherwise parse as a heading,
- * blockquote, list marker, or horizontal rule. */
 function escapeLineStart(line) {
   if (line.startsWith("#") || line.startsWith(">") || RULE_LIKE.test(line)) {
     return `\\${line}`;
@@ -77,7 +58,6 @@ const indentContinuationLines = (text, indent) =>
     .map((line, i) => (i === 0 || line === "" ? line : indent + line))
     .join("\n");
 
-/** Formats `raw` as an inline code span to be appended after `out`. */
 function codeSpan(raw, out) {
   const text = raw.replace(/[\n\r]/g, " ");
   if (out.endsWith("`")) {
@@ -89,10 +69,6 @@ function codeSpan(raw, out) {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/** Renders IR blocks as Markdown. `href(url)` rewrites link destinations, and
- * `linkedAnchors` lists anchor IDs referenced by links so each receives an
- * `<a id="..."></a>` tag (since Markdown has no native anchor syntax). Images
- * keep their asset path or remote URL as-is. */
 class Markdown {
   constructor({ href, linkedAnchors }) {
     this.href = href;
@@ -112,11 +88,6 @@ class Markdown {
       .join("");
   }
 
-  /** Renders `blocks` into `{isList, isText, text}` records. `isList` keeps
-   * nested lists tight under their parent item's text. `isText` marks blocks
-   * whose first line is plain text (and can therefore carry an inline `<a id>`),
-   * as opposed to block-level markup like code fences, blockquotes, tables, or
-   * horizontal rules. */
   written(blocks) {
     return blocks.flatMap((block) => this.block(block));
   }
@@ -223,7 +194,6 @@ class Markdown {
     return out;
   }
 
-  /** Renders a single `inline` node to be appended after `out`. */
   inline(inline, out) {
     switch (inline.type) {
       case "text":
@@ -257,14 +227,10 @@ class Markdown {
   }
 }
 
-/** Formats `markdown` as a blockquote, prefixing non-empty lines with `> `
- * and empty lines with `>`. */
 function quoted(markdown) {
   return lines(markdown).map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
 }
 
-/** Returns a backtick fence (at least three backticks) longer than any run of
- * backticks inside `text`. */
 function fence(text) {
   let fence = "```";
   while (text.includes(fence)) {
@@ -273,7 +239,6 @@ function fence(text) {
   return fence;
 }
 
-/** Formats a `code` block as a fenced code block with outer blank lines trimmed. */
 function fenced(block) {
   const text = block.text.replace(/^\n+|\n+$/g, "");
   return `${fence(text)}${block.language}\n${text}\n${fence(text)}`;

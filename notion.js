@@ -1,12 +1,3 @@
-// Notion "Markdown & CSV" import plugin for ReadKnit. Writes a `.notion.zip`
-// archive with `<Book>.md` listing the contents, nested subpage files
-// (`<Book>/<NN> <Chapter>/<MM> <Sub>.md`), and a `Chapters.csv` database. Links
-// are relative to each page, raw `<a id>` tags are omitted (Notion renders them
-// literally), and math uses `$$` delimiters for Notion's KaTeX parser.
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, splitWhitespace, trim, visitInlines } =
@@ -27,7 +18,6 @@ const csvEscape = (field) => {
   return /[,"]/.test(clean) ? `"${clean.replaceAll('"', '""')}"` : clean;
 };
 
-/** Computes the relative POSIX path from `fromFile`'s directory to `toPath`. */
 function relativePath(fromFile, toPath) {
   const from = fromFile.split("/").slice(0, -1);
   const to = toPath.split("/");
@@ -38,9 +28,6 @@ function relativePath(fromFile, toPath) {
   return [...Array(from.length - common).fill(".."), ...to.slice(common)].join("/");
 }
 
-/** Renders a section's blocks as Notion-flavored Markdown for `file`: rewrites
- * bundled image paths relative to `file`, omits `<a id>` anchors, and formats
- * math with `$$` delimiters (substituted after rendering so TeX is not escaped). */
 function notionMarkdown(blocks, file, book, links) {
   const copy = JSON.parse(JSON.stringify(blocks));
   const math = [];
@@ -146,7 +133,6 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(details.title)}.notion.zip`, entries);
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "cloud_docs", action: "Export Notion Zip" };
 
 module.exports = { metadata, render, chrome };

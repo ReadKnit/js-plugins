@@ -1,12 +1,3 @@
-// TextPack export plugin for ReadKnit. Writes a TextBundle v2 archive
-// (`.textpack`) compatible with Bear, Ulysses, Craft, Marked 2, Zettlr, and
-// iA Writer. The archive contains `assets/<file>` for every downloaded image,
-// `info.json`, and `text.md` (the entire book with its table of contents,
-// section attribution, and internal links rewritten to anchors within `text.md`).
-//
-// Shared helpers come from the built-in plugin library
-// (`require("readknit/<module>")`; see `library/`).
-
 "use strict";
 
 const { Links, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
@@ -21,8 +12,6 @@ const metadata = {
   version: "0.0.2",
 };
 
-/** Rewrites internal links to anchors within `text.md` (`#section-<order>` or
- * `#s<order>-<anchor>`), using `__sec_<order>__` placeholders from `links`. */
 function localize(links, href) {
   const local = links.localize(href, "__textpack__");
   const section = /^__sec_(.*?)__(.*)$/s.exec(local);
@@ -33,9 +22,6 @@ function localize(links, href) {
   return tail.length > 1 && tail.startsWith("#") ? `#s${order}-${tail.slice(1)}` : `#section-${order}`;
 }
 
-/** Prepares `blocks` for section `order` inside the single-file document:
- * prefixes IDs and anchors with `s<order>-` to prevent collisions, demotes
- * headings below the section heading, and rewrites bundled image paths to `assets/`. */
 function sectionBlocks(blocks, order, assets) {
   const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
   const copy = JSON.parse(JSON.stringify(blocks));
@@ -72,7 +58,6 @@ function sectionBlocks(blocks, order, assets) {
   return copy;
 }
 
-/** Renders `text.md` containing book metadata, a table of contents, and all sections. */
 function text(document, assets) {
   const { details } = document;
   let out = `# ${escapeText(trim(details.title) || "Untitled")}\n`;
@@ -163,7 +148,6 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(document.details.title)}.textpack`, entries);
 }
 
-/** Chrome extension manifest controlling export group and button label (see README.md). */
 const chrome = { group: "pkb", action: "Export TextPack" };
 
 module.exports = { metadata, render, chrome };
