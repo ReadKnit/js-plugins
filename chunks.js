@@ -25,7 +25,7 @@ const metadata = {
   name: "Embedding Chunks (.chunks.jsonl)",
   description: "Structure-aware, token-budgeted passages with citations and image descriptions.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjciIHJ4PSIyIiBmaWxsPSIjNGE3YmQwIi8+PHJlY3QgeD0iNCIgeT0iMTMiIHdpZHRoPSIyNCIgaGVpZ2h0PSI3IiByeD0iMiIgZmlsbD0iIzZiOTVkYyIvPjxyZWN0IHg9IjQiIHk9IjIyIiB3aWR0aD0iMTYiIGhlaWdodD0iNyIgcng9IjIiIGZpbGw9IiM5YWI2ZTgiLz48L3N2Zz4=",
-  version: "0.0.2",
+  version: "0.0.3",
 };
 
 function chunkConfig() {
@@ -870,6 +870,7 @@ function render(document, capabilities, output) {
 }
 
 const chrome = {
+  "min-extension-version": "0.0.1",
   group: "embedding",
   action: "Export Chunks",
   options: [

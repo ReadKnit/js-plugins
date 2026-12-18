@@ -10,7 +10,7 @@ const metadata = {
   name: "Obsidian / Foam Vault",
   description: "YAML frontmatter, _Index.md MOC, [[Wikilinks#Heading]], and ![[Images]]. ReadKnit is not affiliated with Obsidian or Foam.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iMyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEuNSAxMWgtMnYxMGgyTTE1IDExaC0ydjEwaDJNMjAuNSAxMWgydjEwaC0yTTE3IDExaDJ2MTBoLTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJhN2FiMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.2",
+  version: "0.0.3",
 };
 
 const INDEX_STEM = "_Index";
@@ -288,6 +288,6 @@ function render(document, capabilities, output) {
   }
 }
 
-const chrome = { group: "pkb", action: "Export Obsidian Vault" };
+const chrome = { "min-extension-version": "0.0.1", group: "pkb", action: "Export Obsidian Vault" };
 
 module.exports = { metadata, render, chrome };

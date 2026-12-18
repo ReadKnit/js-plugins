@@ -10,6 +10,10 @@ The ten export formats ReadKnit for Chrome ships, and the shared modules they us
 
 The extension's plugin test compares these scripts with saved export digests. It lives in the chrome-extension repository and reads fixture pages from the engine repository. You do not need that test to see what a plugin writes.
 
+### Extension compatibility
+
+The `min-extension-version` field in [index.json](index.json) applies to the entire collection. Set it to the oldest supported ReadKnit extension version in `major.minor.patch` form. Raise it when a plugin or shared helper needs a newer extension feature. Extensions that support this check skip incompatible updates and accept older indexes without the field.
+
 ## A plugin
 
 A plugin runs in a wrapper that provides `module`, `exports`, and `require`. It has no `import`, no DOM, and no network access of its own. Export `metadata` and `render`.
@@ -112,6 +116,7 @@ The extension, and only the extension, reads an optional `chrome` object on the 
 
 ```js
 const chrome = {
+  "min-extension-version": "0.0.1",
   group: "embedding",
   action: "Export Chunks",
   options: [
@@ -131,6 +136,7 @@ module.exports = { metadata, render, chrome };
 
 | Field | Meaning |
 | --- | --- |
+| `min-extension-version` | Oldest ReadKnit extension version that can load this plugin, in `major.minor.patch` form. Keep the collection minimum at least as high as every plugin minimum. |
 | `group` | Dialog section: `reading`, `embedding`, `pkb`, `cloud_docs`, or `plugins`. A plugin the user added inherits a built-in format with the same id, or `plugins`. |
 | `action` | Button label when this is the only format (for example `Export EPUB`). Defaults to `Export <name>`. |
 | `options` | `{group, fields}` sections. `group` is an optional heading. |

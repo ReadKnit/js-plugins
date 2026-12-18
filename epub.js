@@ -9,7 +9,7 @@ const metadata = {
   name: "EPUB (.epub)",
   description: "EPUB 3 e-book with table of contents, styles, MathML, and cover.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTYgNGgxN2EzIDMgMCAwIDEgMyAzdjIxSDlhMyAzIDAgMCAxLTMtM3oiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzMzMyIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTYgMjVhMyAzIDAgMCAxIDMtM2gxNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEgOWgxME0xMSAxM2g3IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -271,6 +271,6 @@ async function render(given, capabilities, output) {
   ]);
 }
 
-const chrome = { group: "reading", action: "Export EPUB" };
+const chrome = { "min-extension-version": "0.0.1", group: "reading", action: "Export EPUB" };
 
 module.exports = { metadata, render, chrome };

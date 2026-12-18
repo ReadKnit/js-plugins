@@ -10,7 +10,7 @@ const metadata = {
   name: "Notion Import (.notion.zip)",
   description: "Nested subpage folders, Chapters.csv database, and $$tex$$ equations. ReadKnit is not affiliated with Notion.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iOSIgeT0iMyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjIyIiByeD0iMiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSI1IiB5PSI4IiB3aWR0aD0iMTgiIGhlaWdodD0iMjEiIHJ4PSIyIiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik05IDE0aDEwTTkgMThoMTBNOSAyMmg2IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.2",
+  version: "0.0.3",
 };
 
 const csvEscape = (field) => {
@@ -133,6 +133,6 @@ function render(document, capabilities, output) {
   output.zip(`${safeExportStem(details.title)}.notion.zip`, entries);
 }
 
-const chrome = { group: "cloud_docs", action: "Export Notion Zip" };
+const chrome = { "min-extension-version": "0.0.1", group: "cloud_docs", action: "Export Notion Zip" };
 
 module.exports = { metadata, render, chrome };

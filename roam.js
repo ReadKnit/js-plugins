@@ -10,7 +10,7 @@ const metadata = {
   name: "Roam Research (.roam.json)",
   description: "Import-ready graph JSON with nested heading blocks and ((uid)) references. ReadKnit is not affiliated with Roam Research.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTMiIGZpbGw9IiMzNDNhNDAiLz48Y2lyY2xlIGN4PSIxNiIgY3k9IjkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjEwIiBjeT0iMTkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjIyIiBjeT0iMTkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0xNiA5TDEwIDE5SDIyWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjwvc3ZnPg==",
-  version: "0.0.2",
+  version: "0.0.3",
 };
 
 const UID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -294,6 +294,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(document.details.title)}.roam.json`, json);
 }
 
-const chrome = { group: "pkb", action: "Export Roam JSON" };
+const chrome = { "min-extension-version": "0.0.1", group: "pkb", action: "Export Roam JSON" };
 
 module.exports = { metadata, render, chrome };

@@ -8,7 +8,7 @@ const metadata = {
   name: "GitHub Markdown",
   description: "Linked GitHub-flavored Markdown files per section with a README.md index and local images. ReadKnit is not affiliated with GitHub.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iMiIgeT0iNyIgd2lkdGg9IjI4IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNNyAyMVYxMWw0IDUgNC01djEwTTIyIDExdjlNMTguNSAxN2wzLjUgNCAzLjUtNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=",
-  version: "0.0.2",
+  version: "0.0.3",
 };
 
 const INDEX_FILE = "README.md";
@@ -103,6 +103,6 @@ function render(document, capabilities, output) {
   }
 }
 
-const chrome = { group: "reading", action: "Export Markdown" };
+const chrome = { "min-extension-version": "0.0.1", group: "reading", action: "Export Markdown" };
 
 module.exports = { metadata, render, chrome };

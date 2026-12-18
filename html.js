@@ -9,7 +9,7 @@ const metadata = {
   name: "Google Docs & Confluence (.html)",
   description: "Single self-contained HTML file with embedded base64 images and table of contents. ReadKnit is not affiliated with Google or Atlassian.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTMgMTJsLTQgNCA0IDRNMTkgMTJsNCA0LTQgNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZTQ0ZDI2IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const STYLESHEET = [
@@ -137,6 +137,6 @@ function render(document, capabilities, output) {
   output.write(`${safeExportStem(details.title)}.html`, out);
 }
 
-const chrome = { group: "cloud_docs", action: "Export HTML" };
+const chrome = { "min-extension-version": "0.0.1", group: "cloud_docs", action: "Export HTML" };
 
 module.exports = { metadata, render, chrome };
