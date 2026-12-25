@@ -176,21 +176,22 @@ function visitContent(content, visit) {
   }
 }
 
-function visitInlines(blocks, visit) {
+function visitInlines(blocks, visit, visitBlock) {
   for (const block of blocks) {
+    visitBlock?.(block);
     switch (block.type) {
       case "heading":
       case "paragraph":
         visitContent(block.content, visit);
         break;
       case "list":
-        block.items.forEach((item) => visitInlines(item, visit));
+        block.items.forEach((item) => visitInlines(item, visit, visitBlock));
         break;
       case "quote":
-        visitInlines(block.blocks, visit);
+        visitInlines(block.blocks, visit, visitBlock);
         break;
       case "definitions":
-        block.entries.forEach((entry) => (entry.type === "term" ? visitContent(entry.content, visit) : visitInlines(entry.blocks, visit)));
+        block.entries.forEach((entry) => (entry.type === "term" ? visitContent(entry.content, visit) : visitInlines(entry.blocks, visit, visitBlock)));
         break;
       case "table":
         visitContent(block.caption, visit);
@@ -271,9 +272,14 @@ function pageKey(address) {
 }
 
 class Links {
-  constructor(document, fileOf) {
+  static forFiles(sections, files) {
+    return new Links(sections, (order) => files[order - 1]);
+  }
+
+  constructor(source, fileOf) {
     this.files = new Map();
-    sectionsInOrder(document).forEach((section, at) => {
+    const sections = Array.isArray(source) ? source : sectionsInOrder(source);
+    sections.forEach((section, at) => {
       if (section.attribution.source !== "") {
         this.files.set(pageKey(section.attribution.source), { order: at + 1, file: fileOf(at + 1, section) });
       }
@@ -300,6 +306,50 @@ class Links {
     }
     return target.file === file ? `#${target.id}` : `${target.file}#${target.id}`;
   }
+}
+
+const sectionLabel = (section, order) => (trim(section.title) === "" ? `Section ${order}` : section.title);
+
+function linkedAnchors(sections, links) {
+  const linked = sections.map(() => new Set());
+  for (const section of sections) {
+    visitInlines(section.blocks, (inline) => {
+      if (inline.type !== "link") return;
+      const target = links.target(inline.href);
+      if (target?.id) linked[target.order - 1].add(target.id);
+    });
+  }
+  return linked;
+}
+
+// HTML and TextPack combine chapters in one file. Keep each chapter's IDs distinct.
+const singleFileAnchor = (order, id) => (id === "" ? id : `s${order}-${id}`);
+
+function singleFileHref(sections) {
+  const links = new Links(sections, () => "");
+  return (href) => {
+    const target = links.target(href);
+    if (target === null) return href;
+    const { order, id } = target;
+    return id === null ? `#section-${order}` : `#${singleFileAnchor(order, id)}`;
+  };
+}
+
+function singleFileBlocks(blocks, order, assets) {
+  const copy = JSON.parse(JSON.stringify(blocks));
+  const prefix = (id) => singleFileAnchor(order, id);
+  visitInlines(copy, (inline) => {
+    if (inline.type === "anchor") {
+      inline.id = prefix(inline.id);
+    } else if (inline.type === "image" && inline.source.type === "asset" && assets?.has(inline.source.path)) {
+      inline.source.path = assets.get(inline.source.path);
+    }
+  }, (block) => {
+    if (block.id != null) block.id = prefix(block.id);
+    block.anchors = (block.anchors ?? []).map(prefix);
+    if (block.type === "heading") block.level = Math.min(Math.max(block.level + 1, 3), 6);
+  });
+  return copy;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -340,27 +390,25 @@ function sourceHost(section) {
   }
 }
 
-function safeExportStem(title) {
+function cleanStem(title, limit, extra) {
   let cleaned = "";
   let length = 0;
-  let lastSpace = false;
   for (const c of trim(title)) {
-    const mapped = '/\\:*?"<>|'.includes(c) ? "-" : isControl(c) ? " " : c;
+    const mapped = '/\\:*?"<>|'.includes(c) || extra.includes(c) ? "-" : isControl(c) ? " " : c;
     if (isWhitespace(mapped)) {
-      if (cleaned !== "" && !lastSpace) {
-        cleaned += " ";
-        length += 1;
-        lastSpace = true;
-      }
+      if (cleaned === "" || cleaned.endsWith(" ")) continue;
+      cleaned += " ";
     } else {
       cleaned += mapped;
-      length += 1;
-      lastSpace = false;
     }
-    if (length >= 80) {
-      break;
-    }
+    length += 1;
+    if (length === limit) break;
   }
+  return cleaned;
+}
+
+function safeExportStem(title) {
+  const cleaned = cleanStem(title, 80, "");
   return trim(trim(cleaned).replace(/^\.+|\.+$/g, "")) || "Book";
 }
 
@@ -391,5 +439,10 @@ module.exports = {
   published,
   slug,
   sourceHost,
+  cleanStem,
   safeExportStem,
+  sectionLabel,
+  linkedAnchors,
+  singleFileHref,
+  singleFileBlocks,
 };

@@ -101,14 +101,14 @@ Prose whitespace is already collapsed. Code blocks and inline code keep their sp
 
 ## Shared modules
 
-`require("readknit/<name>")` loads `library/<name>.js`. The module comments list every export.
+`require("readknit/<name>")` loads `library/<name>.js`. Each module lists its exports in `module.exports`.
 
 | Module | Use it for |
 | --- | --- |
-| `document` | Reading order (`sectionsInOrder`), placeholder pages (`missingPage`), link rewriting (`Links`), plain text, slugs, dates, and byte/string helpers |
+| `document` | Reading order and labels (`sectionsInOrder`, `sectionLabel`), link targets (`Links`, `linkedAnchors`), single-file chapters (`singleFileHref`, `singleFileBlocks`), plain text, dates and filenames |
 | `html` | The same blocks and inlines as XHTML (`Html`, `escaped`) |
 | `markdown` | The same blocks and inlines as CommonMark with GFM tables and strikethrough (`Markdown`, `escapeText`, `linkDestination`) |
-| `pkb` | Note titles and YAML strings for the knowledge-base formats (`safeNoteTitle`, `yamlQuote`) |
+| `pkb` | Note titles and YAML strings for the knowledge-base formats (`safeNoteTitle`, `noteStems`, `yamlQuote`) |
 
 ## Chrome export dialog
 

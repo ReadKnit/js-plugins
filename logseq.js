@@ -1,15 +1,15 @@
 "use strict";
 
-const { Links, encodeUtf8, lines, missingPage, sectionsInOrder, trim, visitInlines } = require("readknit/document");
+const { Links, encodeUtf8, lines, linkedAnchors, missingPage, sectionsInOrder, trim, visitInlines } = require("readknit/document");
 const { Markdown, escapeText } = require("readknit/markdown");
-const { safeNoteTitle } = require("readknit/pkb");
+const { noteStems, safeNoteTitle } = require("readknit/pkb");
 
 const metadata = {
   id: "logseq",
   name: "Logseq Outliner",
   description: "Namespaced pages/*.md with property:: headers and outliner block trees. ReadKnit is not affiliated with Logseq.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjI2IiBoZWlnaHQ9IjI2IiByeD0iNiIgZmlsbD0iIzAwMmIzNiIvPjxjaXJjbGUgY3g9IjkiIGN5PSIxMCIgcj0iMiIgZmlsbD0iIzg1YzhjOCIvPjxjaXJjbGUgY3g9IjE0IiBjeT0iMTYiIHI9IjIiIGZpbGw9IiM4NWM4YzgiLz48Y2lyY2xlIGN4PSIxNCIgY3k9IjIyIiByPSIyIiBmaWxsPSIjODVjOGM4Ii8+PHBhdGggZD0iTTEzIDEwaDExTTE4IDE2aDdNMTggMjJoNyIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const cleanProperty = (value) => trim(value.replace(/[\n\r]/g, " "));
@@ -106,23 +106,16 @@ function planBullets(blocks, baseDepth, pending, out) {
   return out;
 }
 
-const isLocal = (href) => !href.includes("://") && !href.startsWith("mailto:");
-
-function splitLocal(local, file) {
-  const hash = local.indexOf("#");
-  return hash === -1 ? [local, ""] : [local.slice(0, hash) || file, local.slice(hash + 1)];
-}
-
-function bulletMarkdown(block, file, links, target) {
+function bulletMarkdown(block, links, target) {
   const [copy] = JSON.parse(JSON.stringify([block]));
   const targets = [];
   visitInlines([copy], (inline) => {
     if (inline.type === "image" && inline.source.type === "asset" && !inline.source.path.startsWith("../assets/")) {
       inline.source.path = `../assets/${inline.source.path}`;
     } else if (inline.type === "link") {
-      const local = links.localize(inline.href, file);
-      const found = isLocal(local) ? target(...splitLocal(local, file)) : null;
-      if (found !== null) {
+      const destination = links.target(inline.href);
+      if (destination !== null) {
+        const found = target(destination);
         inline.href = `logseq-ref-${targets.length}`;
         targets.push([`](${inline.href})`, `](${found})`]);
       }
@@ -140,31 +133,16 @@ function render(document, capabilities, output) {
   const bookName = safeNoteTitle(details.title, "ReadKnit Book");
   const docKey = trim(document.identifier) || bookName;
   const sections = sectionsInOrder(document);
-  const digits = Math.max(2, String(sections.length).length);
-  const stems = sections.map((section, i) => `${String(i + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`);
+  const stems = noteStems(sections);
   const pageNames = stems.map((stem) => `${bookName}/${stem}`);
   const files = stems.map((stem) => `pages/${bookName}___${stem}.md`);
-  const pageNameOf = new Map(files.map((file, i) => [file, pageNames[i]]));
-  const links = new Links(document, (order) => files[order - 1]);
-
-  const linked = new Map(files.map((file) => [file, new Set()]));
-  sections.forEach((section, i) =>
-    visitInlines(section.blocks, (inline) => {
-      const local = inline.type === "link" ? links.localize(inline.href, files[i]) : "";
-      if (isLocal(local) && local.includes("#")) {
-        const [file, id] = splitLocal(local, files[i]);
-        if (id !== "") {
-          (linked.get(file) ?? linked.set(file, new Set()).get(file)).add(id);
-        }
-      }
-    }),
-  );
-
+  const links = Links.forFiles(sections, files);
+  const linked = linkedAnchors(sections, links);
   const anchorUuids = new Map();
   const plans = sections.map((section, i) => {
     const bullets = planBullets(section.blocks, 0, [], []);
     for (const bullet of bullets) {
-      const landing = bullet.anchors.filter((anchor) => linked.get(files[i]).has(anchor));
+      const landing = bullet.anchors.filter((anchor) => linked[i].has(anchor));
       if (landing.length > 0) {
         bullet.uuid = deterministicUuid(docKey, files[i], landing[0]);
         for (const anchor of landing) {
@@ -222,15 +200,12 @@ function render(document, capabilities, output) {
     if (missing !== undefined) {
       bullets.push(formatBullet(0, "", `**This page couldn't be read.** ${escapeText(missing.reason)}`, null));
     }
-    const target = (to, anchor) => {
-      const uuid = anchor === "" ? undefined : anchorUuids.get(`${to}\n${anchor}`);
-      if (uuid !== undefined) {
-        return `((${uuid}))`;
-      }
-      return pageNameOf.has(to) ? `[[${pageNameOf.get(to)}]]` : null;
+    const target = ({ order, file, id }) => {
+      const uuid = id === null ? undefined : anchorUuids.get(`${file}\n${id}`);
+      return uuid === undefined ? `[[${pageNames[order - 1]}]]` : `((${uuid}))`;
     };
     for (const { depth, number, block, uuid } of plans[i]) {
-      const md = bulletMarkdown(block, file, links, target);
+      const md = bulletMarkdown(block, links, target);
       if (number + md !== "") {
         bullets.push(formatBullet(depth, number, md, uuid));
       }

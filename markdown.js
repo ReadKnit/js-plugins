@@ -1,6 +1,6 @@
 "use strict";
 
-const { Links, missingPage, published, sectionsInOrder, slug, sourceHost, trim, visitInlines } = require("readknit/document");
+const { Links, linkedAnchors, missingPage, published, sectionLabel, sectionsInOrder, slug, sourceHost, trim } = require("readknit/document");
 const { Markdown, escapeText, linkDestination } = require("readknit/markdown");
 
 const metadata = {
@@ -8,14 +8,12 @@ const metadata = {
   name: "GitHub Markdown",
   description: "Linked GitHub-flavored Markdown files per section with a README.md index and local images. ReadKnit is not affiliated with GitHub.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iMiIgeT0iNyIgd2lkdGg9IjI4IiBoZWlnaHQ9IjE4IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNNyAyMVYxMWw0IDUgNC01djEwTTIyIDExdjlNMTguNSAxN2wzLjUgNCAzLjUtNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const INDEX_FILE = "README.md";
 
 const link = (text, destination) => `[${escapeText(text)}](${linkDestination(destination)})`;
-
-const sectionLabel = (section, at) => (trim(section.title) === "" ? `Section ${at + 1}` : section.title);
 
 function sectionFile(section, label, failed, file, links, linked) {
   let out = `# ${escapeText(label)}\n`;
@@ -68,24 +66,10 @@ function sectionFiles(sections) {
 function render(document, capabilities, output) {
   const sections = sectionsInOrder(document);
   const files = sectionFiles(sections);
-  const labels = sections.map(sectionLabel);
-  const links = new Links(document, (order) => files[order - 1]);
+  const labels = sections.map((section, at) => sectionLabel(section, at + 1));
+  const links = Links.forFiles(sections, files);
 
-  const linked = new Map();
-  sections.forEach((section, at) =>
-    visitInlines(section.blocks, (inline) => {
-      if (inline.type !== "link") {
-        return;
-      }
-      const local = links.localize(inline.href, files[at]);
-      const hash = local.indexOf("#");
-      const [target, id] = [local.slice(0, hash), local.slice(hash + 1)];
-      if (hash !== -1 && id !== "" && !target.includes("://")) {
-        const file = target === "" ? files[at] : target;
-        linked.set(file, (linked.get(file) ?? new Set()).add(id));
-      }
-    }),
-  );
+  const linked = linkedAnchors(sections, links);
 
   sections.forEach((section, at) => {
     const file = files[at];
@@ -94,7 +78,7 @@ function render(document, capabilities, output) {
       link("Contents", INDEX_FILE),
       at + 1 < sections.length && link(`${labels[at + 1]} →`, files[at + 1]),
     ].filter(Boolean);
-    const markdown = sectionFile(section, labels[at], missingPage(document, section), file, links, linked.get(file) ?? new Set());
+    const markdown = sectionFile(section, labels[at], missingPage(document, section), file, links, linked[at]);
     output.write(file, `${markdown}\n---\n\n${navigation.join(" · ")}\n`);
   });
   output.write(INDEX_FILE, index(document, files, labels));

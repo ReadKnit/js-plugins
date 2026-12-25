@@ -1,6 +1,6 @@
 "use strict";
 
-const { Links, MIME_TYPES, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
+const { Links, MIME_TYPES, missingPage, published, safeExportStem, sectionLabel, sectionsInOrder, sourceHost, trim, visitInlines } =
   require("readknit/document");
 const { Html, escaped } = require("readknit/html");
 
@@ -9,7 +9,7 @@ const metadata = {
   name: "EPUB (.epub)",
   description: "EPUB 3 e-book with table of contents, styles, MathML, and cover.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTYgNGgxN2EzIDMgMCAwIDEgMyAzdjIxSDlhMyAzIDAgMCAxLTMtM3oiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzMzMyIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTYgMjVhMyAzIDAgMCAxIDMtM2gxNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEgOWgxME0xMSAxM2g3IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.4",
+  version: "0.0.5",
 };
 
 const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -39,8 +39,6 @@ function coverAsset({ type, data }) {
 
 const chapterFile = (order) => `file-${order}.html`;
 const chapterPath = (order) => `Texts/${chapterFile(order)}`;
-
-const sectionLabel = (section, order) => (trim(section.title) === "" ? `Section ${order}` : section.title);
 
 function chapterXhtml(section, label, failed, content, stylesheets) {
   const title = escaped(label);
@@ -82,7 +80,7 @@ ${body}
 </html>`;
 }
 
-function contentOpf(document, cover) {
+function contentOpf(document, sections, cover) {
   const { details, date } = document;
   const lang = escaped(details.lang_code || "en", true);
   const day = `${String(date.year).padStart(4, "0")}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
@@ -96,7 +94,6 @@ function contentOpf(document, cover) {
   if (date.year > 0) {
     credits += `    <dc:date>${day}</dc:date>\n`;
   }
-  const sections = sectionsInOrder(document);
   let manifest = "";
   let spine = "";
   sections.forEach((section, at) => {
@@ -247,9 +244,10 @@ async function render(given, capabilities, output) {
   const document = { ...given, assets };
   const settings = require("readknit-chrome");
   const cover = settings.cover?.data?.length ? coverAsset(settings.cover) : null;
-  const links = new Links(document, (order) => chapterFile(order));
+  const sections = sectionsInOrder(document);
+  const links = new Links(sections, chapterFile);
   const stylesheets = [`../${READER_CSS_PATH}`, `../${BOOK_CSS_PATH}`];
-  const chapters = sectionsInOrder(document).map((section, at) => {
+  const chapters = sections.map((section, at) => {
     const file = chapterFile(at + 1);
     const content = new Html({
       href: (href) => links.localize(href, file),
@@ -265,7 +263,7 @@ async function render(given, capabilities, output) {
     ["META-INF/container.xml", CONTAINER_XML],
     ...document.assets.concat(cover ?? []).map((asset) => [asset.path, asset.data]),
     ...chapters,
-    ["content.opf", contentOpf(document, cover)],
+    ["content.opf", contentOpf(document, sections, cover)],
     [NAV_PATH, navXhtml(document)],
     [NCX_PATH, tocNcx(document)],
   ]);

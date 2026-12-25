@@ -1,6 +1,6 @@
 "use strict";
 
-const { Links, MIME_TYPES, encodeBase64, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
+const { MIME_TYPES, encodeBase64, missingPage, published, safeExportStem, sectionsInOrder, sectionLabel, singleFileBlocks, singleFileHref, sourceHost, trim } =
   require("readknit/document");
 const { Html, escaped } = require("readknit/html");
 
@@ -9,7 +9,7 @@ const metadata = {
   name: "Google Docs & Confluence (.html)",
   description: "Single self-contained HTML file with embedded base64 images and table of contents. ReadKnit is not affiliated with Google or Atlassian.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTMgMTJsLTQgNCA0IDRNMTkgMTJsNCA0LTQgNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZTQ0ZDI2IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==",
-  version: "0.0.4",
+  version: "0.0.5",
 };
 
 const STYLESHEET = [
@@ -25,56 +25,11 @@ const STYLESHEET = [
   "@media (prefers-color-scheme: dark) { nav.book-toc { background: #2b2b2b; } .book-meta, .chapter-credits { color: #bdbdc4; } }",
 ].join("");
 
-function prefixBlocks(blocks, order) {
-  const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
-  const copy = JSON.parse(JSON.stringify(blocks));
-  const walk = (blocks) => {
-    for (const block of blocks) {
-      if (block.id != null) {
-        block.id = prefixed(block.id);
-      }
-      block.anchors = (block.anchors ?? []).map(prefixed);
-      switch (block.type) {
-        case "heading":
-          block.level = Math.min(Math.max(block.level + 1, 3), 6);
-          break;
-        case "list":
-          block.items.forEach(walk);
-          break;
-        case "quote":
-          walk(block.blocks);
-          break;
-        case "definitions":
-          block.entries.forEach((entry) => entry.type === "description" && walk(entry.blocks));
-          break;
-      }
-    }
-  };
-  walk(copy);
-  visitInlines(copy, (inline) => {
-    if (inline.type === "anchor") {
-      inline.id = prefixed(inline.id);
-    }
-  });
-  return copy;
-}
-
-function localizeSingleHtmlHref(links, href) {
-  const localized = links.localize(href, "__standalone__");
-  const section = /^__sec_([^]*?)__([^]*)$/.exec(localized);
-  if (section === null) {
-    return localized;
-  }
-  const anchor = section[2].startsWith("#") ? section[2].slice(1) : "";
-  return anchor === "" ? `#section-${section[1]}` : `#s${section[1]}-${anchor}`;
-}
-
 function render(document, capabilities, output) {
   const { details } = document;
   const assets = new Map(document.assets.map((asset) => [asset.path, `data:${MIME_TYPES[asset.mime_type]};base64,${encodeBase64(asset.data)}`]));
-  const links = new Links(document, (order) => `__sec_${order}__`);
   const sections = sectionsInOrder(document);
-  const label = (section, order) => trim(section.title) || `Section ${order}`;
+  const href = singleFileHref(sections);
 
   const [lang, stated, author, description] = [details.lang_code, details.title, details.author, details.description].map(trim);
   const title = escaped(stated || "Untitled");
@@ -102,7 +57,7 @@ function render(document, capabilities, output) {
       `<ol>\n${list
         .map((section) => {
           order += 1;
-          const item = `<li><a href="#section-${order}">${escaped(label(section, order))}</a>`;
+          const item = `<li><a href="#section-${order}">${escaped(trim(sectionLabel(section, order)))}</a>`;
           return `${item}${section.sections.length === 0 ? "" : `\n${toc(section.sections)}`}</li>\n`;
         })
         .join("")}</ol>\n`;
@@ -112,7 +67,7 @@ function render(document, capabilities, output) {
   out += "<main>\n";
   sections.forEach((section, at) => {
     const order = at + 1;
-    out += `<section class="chapter" id="section-${order}">\n<h2>${escaped(label(section, order))}</h2>\n`;
+    out += `<section class="chapter" id="section-${order}">\n<h2>${escaped(trim(sectionLabel(section, order)))}</h2>\n`;
     const host = sourceHost(section);
     const day = published(section);
     const credits = [
@@ -128,9 +83,9 @@ function render(document, capabilities, output) {
       out += `<blockquote><p><strong>This page couldn't be read.</strong> ${escaped(failed.reason)}</p></blockquote>\n`;
     }
     const body = new Html({
-      href: (href) => localizeSingleHtmlHref(links, href),
+      href,
       imageSrc: (source) => (source.type === "asset" ? assets.get(source.path) ?? null : source.url),
-    }).blocks(prefixBlocks(section.blocks, order));
+    }).blocks(singleFileBlocks(section.blocks, order));
     out += `${body === "" ? "" : `${body}\n`}</section>\n`;
   });
   out += "</main>\n</body>\n</html>\n";

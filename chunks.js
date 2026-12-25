@@ -17,7 +17,7 @@ const {
   trimStart,
   visitInlines,
 } = require("readknit/document");
-const { Markdown, escapeText, fence: fenceOf, quoted } = require("readknit/markdown");
+const { Markdown, escapeText, linkDestination, fence: fenceOf, quoted } = require("readknit/markdown");
 const { imageSrcAsIs } = require("readknit/html");
 
 const metadata = {
@@ -25,7 +25,7 @@ const metadata = {
   name: "Embedding Chunks (.chunks.jsonl)",
   description: "Structure-aware, token-budgeted passages with citations and image descriptions.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjciIHJ4PSIyIiBmaWxsPSIjNGE3YmQwIi8+PHJlY3QgeD0iNCIgeT0iMTMiIHdpZHRoPSIyNCIgaGVpZ2h0PSI3IiByeD0iMiIgZmlsbD0iIzZiOTVkYyIvPjxyZWN0IHg9IjQiIHk9IjIyIiB3aWR0aD0iMTYiIGhlaWdodD0iNyIgcng9IjIiIGZpbGw9IiM5YWI2ZTgiLz48L3N2Zz4=",
-  version: "0.0.3",
+  version: "0.0.5",
 };
 
 function chunkConfig() {
@@ -523,18 +523,23 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
-  function enforced(whole, budget) {
+  function enforced(whole, budget, href) {
     budget = Math.max(budget, 1);
     if (unitTokens(whole) <= budget) return [whole];
-    const markdowns = splitPlain(whole.markdown, budget);
-    const texts = splitPlain(whole.text, budget);
-    const out = [];
-    for (let i = 0; i < Math.max(markdowns.length, texts.length); i++) {
-      const markdown = markdowns[i] ?? "";
-      const text = texts[i] ?? markdown;
-      if (trim(markdown) || trim(text)) out.push(unit(markdown, text, whole.path, whole.anchor, i === 0 ? whole.images : []));
-    }
-    return out;
+    // Split the visible words once. Keep link syntax on each slice when it fits.
+    const url = href === undefined || !whole.text ? null : linkDestination(href);
+    const overhead = url === null ? 0 : count("[](" + url + ")");
+    const available = overhead < budget ? budget - overhead : budget;
+    return splitPlain(whole.text || whole.markdown, available).map((part, i) => {
+      const text = whole.text ? part : "";
+      let markdown = text && whole.markdown !== whole.text ? escapeText(text) : part;
+      if (count(markdown) > budget) markdown = part;
+      if (url !== null) {
+        const linked = "[" + markdown + "](" + url + ")";
+        if (count(linked) <= budget) markdown = linked;
+      }
+      return unit(markdown, text, whole.path, whole.anchor, i === 0 ? whole.images : []);
+    });
   }
 
   function decomposed(block, path, anchor, budget) {
@@ -575,11 +580,20 @@ function chunker(tokens, config, document, out) {
     if (rows.length === 1 || unitTokens(table([rows[0]])) >= budget) return linearized(caption, rows, path, anchor, budget);
     const out = [];
     for (let i = 1; i < rows.length; ) {
-      let j = i;
-      while (j < rows.length && unitTokens(table([rows[0], ...rows.slice(i, j + 1)])) <= budget) j += 1;
-      if (j > i) {
-        out.push(table([rows[0], ...rows.slice(i, j)]));
-        i = j;
+      let fits = i, end = i + 1, over = null, best = null;
+      while (end > fits) {
+        const candidate = table([rows[0], ...rows.slice(i, end)]);
+        if (unitTokens(candidate) <= budget) {
+          best = candidate;
+          fits = end;
+        } else {
+          over = end;
+        }
+        end = over === null ? Math.min(fits + (fits - i), rows.length) : Math.floor((fits + over) / 2);
+      }
+      if (best) {
+        out.push(best);
+        i = fits;
       } else {
         out.push(...linearized(caption, [rows[0], rows[i]], path, anchor, budget));
         i += 1;
@@ -627,17 +641,28 @@ function chunker(tokens, config, document, out) {
     return out;
   }
 
+  // Keep the last fitting prefix so it never has to be rendered twice.
+  function grouped(length, budget, render, split) {
+    const out = [];
+    for (let i = 0; i < length; ) {
+      let best;
+      let end = i;
+      while (end < length) {
+        const candidate = render(i, end + 1);
+        if (unitTokens(candidate) > budget) break;
+        best = candidate;
+        end++;
+      }
+      if (best) out.push(best);
+      else out.push(...split(i));
+      i = best ? end : i + 1;
+    }
+    return out;
+  }
+
   function listUnits({ ordered, start, items }, path, anchor, budget) {
     const list = (from, to) => blocksUnit([{ type: "list", ordered, start: start + from, items: items.slice(from, to) }], path, anchor);
-    const out = [];
-    for (let i = 0; i < items.length; ) {
-      let fits = 0;
-      for (let j = i + 1; j <= items.length && unitTokens(list(i, j)) <= budget; j++) fits = j;
-      if (fits > i) {
-        out.push(list(i, fits));
-        i = fits;
-        continue;
-      }
+    return grouped(items.length, budget, list, (i) => {
       const itemAnchor = firstOf(items[i].map(firstAnchor)) ?? anchor;
       const marker = ordered ? `${start + i}. ` : "- ";
       const inner = Math.max(budget - count(marker) - 1, 1);
@@ -645,10 +670,8 @@ function chunker(tokens, config, document, out) {
       if (units.length && !units[0].markdown.startsWith("```") && !units[0].markdown.startsWith("|")) {
         units[0].markdown = marker + units[0].markdown;
       }
-      units.forEach((sub) => out.push(...enforced(sub, budget)));
-      i += 1;
-    }
-    return out;
+      return units.flatMap((sub) => enforced(sub, budget));
+    });
   }
 
   function definitionUnits(entries, path, anchor, budget) {
@@ -659,15 +682,9 @@ function chunker(tokens, config, document, out) {
       else groups.push([entry]);
     }
     const list = (entries) => blocksUnit([{ type: "definitions", entries }], path, anchor);
-    const out = [];
-    for (let i = 0; i < groups.length; ) {
-      let fits = 0;
-      for (let j = i + 1; j <= groups.length && unitTokens(list(groups.slice(i, j).flat())) <= budget; j++) fits = j;
-      if (fits > i) {
-        out.push(list(groups.slice(i, fits).flat()));
-        i = fits;
-        continue;
-      }
+    const render = (from, to) => list(groups.slice(from, to).flat());
+    return grouped(groups.length, budget, render, (i) => {
+      const out = [];
       let term = null;
       for (const entry of groups[i]) {
         if (entry.type === "term") {
@@ -682,44 +699,41 @@ function chunker(tokens, config, document, out) {
         }
       }
       if (term) out.push(...enforced(term, budget));
-      i += 1;
-    }
-    return out;
+      return out;
+    });
   }
 
   function inlineUnits(content, path, anchor, budget) {
-    const atoms = [];
-    for (const inline of content) {
-      if (inline.type === "text") {
-        sentences(inline.text).forEach((sentence) => atoms.push({ markdown: escapeText(sentence), text: sentence, anchor: null, images: [] }));
-      } else if (inline.type === "line_break") atoms.push({ markdown: "\n", text: "\n", anchor: null, images: [] });
-      else if (inline.type === "anchor") atoms.push({ markdown: "", text: "", anchor: inline.id, images: [] });
-      else {
-        const found = inlinesIn([inline]).find((inner) => inner.type === "anchor");
-        const markdownOf = markdown([{ type: "paragraph", content: [inline] }]);
-        atoms.push({ markdown: markdownOf, text: textOf([inline]), anchor: found ? found.id : null, images: imagesOf(inlinesIn([inline])) });
-      }
-    }
     const out = [];
     let current = unit("", "", path, anchor);
-    const flush = () => {
-      const [markdown, text] = [trim(current.markdown), trim(current.text)];
-      if (markdown || text) out.push(unit(markdown, text, path, current.anchor, current.images));
+    const fits = (md, text) => Math.max(count(trim(md)), count(trim(text))) <= budget;
+    function flush() {
+      if (!isEmpty(current)) out.push(unit(trim(current.markdown), trim(current.text), path, current.anchor, current.images));
       current = unit("", "", path, current.anchor);
-    };
-    const fits = (markdown, text) => Math.max(count(trim(markdown)), count(trim(text))) <= budget;
-    for (const atom of atoms) {
-      if (atom.anchor !== null) current.anchor = atom.anchor;
-      if (!atom.markdown && !atom.text) continue;
-      if (fits(current.markdown + atom.markdown, current.text + atom.text)) {
-        current.markdown += atom.markdown;
-        current.text += atom.text;
-        addImages(current.images, atom.images);
-        continue;
+    }
+    function append(md, text, images = [], href) {
+      if (!fits(current.markdown + md, current.text + text)) {
+        flush();
+        if (!fits(md, text)) {
+          out.push(...enforced(unit(trim(md), trim(text), path, current.anchor, images), budget, href));
+          return;
+        }
       }
-      flush();
-      if (fits(atom.markdown, atom.text)) Object.assign(current, { markdown: atom.markdown, text: atom.text, images: atom.images });
-      else out.push(...enforced(unit(trim(atom.markdown), trim(atom.text), path, current.anchor, atom.images), budget));
+      current.markdown += md;
+      current.text += text;
+      addImages(current.images, images);
+    }
+    for (const inline of content) {
+      if (inline.type === "text") {
+        for (const sentence of sentences(inline.text)) append(escapeText(sentence), sentence);
+      } else if (inline.type === "line_break") append("\n", "\n");
+      else if (inline.type === "anchor") current.anchor = inline.id;
+      else {
+        const nested = inlinesIn([inline]);
+        current.anchor = nested.find((inner) => inner.type === "anchor")?.id ?? current.anchor;
+        const md = markdown([{ type: "paragraph", content: [inline] }]);
+        append(md, textOf([inline]), imagesOf(nested), inline.type === "link" ? inline.href : undefined);
+      }
     }
     flush();
     return out;
@@ -733,8 +747,9 @@ function chunker(tokens, config, document, out) {
       const space = text.slice(start).search(/\p{White_Space}/u);
       return trim(space >= 0 ? text.slice(start + space) : text.slice(start));
     };
-    const [markdown, text] = [tail(unit.markdown), tail(unit.text)];
-    return markdown && text ? { markdown, text, path: unit.path, anchor: unit.anchor, images: [] } : null;
+    const text = tail(unit.text);
+    const markdown = escapeText(text);
+    return text && count(markdown) <= overlapTokens ? { markdown, text, path: unit.path, anchor: unit.anchor, images: [] } : null;
   }
 
   function chunkSection(section, order, sectionPath, key) {
@@ -811,9 +826,20 @@ function chunker(tokens, config, document, out) {
       for (cursor += 1; cursor < units.length && payloadTokens(assembled(prefix, [...overlap, ...own, units[cursor]])) <= maxTokens; cursor++) {
         own.push(units[cursor]);
       }
-      let [markdown, text] = assembled(prefix, [...overlap, ...own]);
-      if (count(markdown) > maxTokens) markdown = trimEnd(markdown.slice(0, tokens.prefixWithin(markdown, maxTokens)));
-      if (count(text) > maxTokens) text = trimEnd(text.slice(0, tokens.prefixWithin(text, maxTokens)));
+      const window = [...overlap, ...own];
+      let [markdown, text] = assembled(prefix, window);
+      let markdownCount = count(markdown);
+      let textCount = count(text);
+      // Some tokenizers count separators differently once the body follows.
+      // Keep the complete body and omit the repeated heading in that case.
+      if (prefix && Math.max(markdownCount, textCount) > maxTokens) {
+        [markdown, text] = assembled(null, window);
+        markdownCount = count(markdown);
+        textCount = count(text);
+      }
+      if (Math.max(markdownCount, textCount) > maxTokens) {
+        throw new Error("A chunk cannot fit within max_tokens. Increase the token limit.");
+      }
       const anchor = firstOf(own.map((unit) => unit.anchor)) ?? firstOf(overlap.map((unit) => unit.anchor));
       const images = [...overlap, ...own].reduce((images, unit) => addImages(images, unit.images), []);
       const source = attribution.source;
@@ -834,8 +860,8 @@ function chunker(tokens, config, document, out) {
         heading_path: path,
         content_hash: fnv1a(markdown),
         tokenizer: tokens.name,
-        token_count: count(markdown),
-        text_token_count: count(text),
+        token_count: markdownCount,
+        text_token_count: textCount,
         markdown,
         text,
         images: images.length ? images : undefined,

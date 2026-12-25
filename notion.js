@@ -1,16 +1,16 @@
 "use strict";
 
-const { Links, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, splitWhitespace, trim, visitInlines } =
+const { Links, missingPage, published, safeExportStem, sectionLabel, sectionsInOrder, sourceHost, trim, visitInlines } =
   require("readknit/document");
 const { Markdown, escapeText, linkDestination } = require("readknit/markdown");
-const { safeNoteTitle } = require("readknit/pkb");
+const { noteStems, safeNoteTitle } = require("readknit/pkb");
 
 const metadata = {
   id: "notion",
   name: "Notion Import (.notion.zip)",
   description: "Nested subpage folders, Chapters.csv database, and $$tex$$ equations. ReadKnit is not affiliated with Notion.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iOSIgeT0iMyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjIyIiByeD0iMiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSI1IiB5PSI4IiB3aWR0aD0iMTgiIGhlaWdodD0iMjEiIHJ4PSIyIiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik05IDE0aDEwTTkgMThoMTBNOSAyMmg2IiBzdHJva2U9IiMyYTdhYjAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.3",
+  version: "0.0.5",
 };
 
 const csvEscape = (field) => {
@@ -30,19 +30,9 @@ function relativePath(fromFile, toPath) {
 
 function notionMarkdown(blocks, file, book, links) {
   const copy = JSON.parse(JSON.stringify(blocks));
-  const math = [];
   visitInlines(copy, (inline) => {
     if (inline.type === "image" && inline.source.type === "asset") {
       inline.source.path = relativePath(file, `${book}/${inline.source.path}`);
-    } else if (inline.type === "math") {
-      const tex = splitWhitespace(inline.tex ?? "").join(" ");
-      let text = inline.text;
-      if (tex !== "") {
-        text = `NOTIONMATH${math.length}END`;
-        math.push([text, inline.display ? `$$\n${tex}\n$$` : `$$${tex}$$`]);
-      }
-      Object.keys(inline).forEach((key) => delete inline[key]);
-      Object.assign(inline, { type: "text", text });
     }
   });
   const href = (address) => {
@@ -52,28 +42,25 @@ function notionMarkdown(blocks, file, book, links) {
     }
     return target.file === file && target.id !== null ? `#${target.id}` : relativePath(file, target.file);
   };
-  let md = new Markdown({ href, linkedAnchors: new Set() }).blocks(copy);
-  for (const [sentinel, expression] of math) {
-    md = md.replaceAll(sentinel, () => expression);
-  }
-  return md;
+  const math = (tex, display) => display ? "$$\n" + tex + "\n$$" : "$$" + tex + "$$";
+  return new Markdown({ href, math, linkedAnchors: new Set() }).blocks(copy);
 }
 
 function render(document, capabilities, output) {
   const { details } = document;
   const book = safeNoteTitle(details.title, "ReadKnit Book");
   const sections = sectionsInOrder(document);
-  const digits = Math.max(2, String(sections.length).length);
+  const stems = noteStems(sections);
 
   const files = [];
   const paths = (list, folder) =>
     list.forEach((section) => {
-      const stem = `${String(files.length + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`;
+      const stem = stems[files.length];
       files.push(`${folder}/${stem}.md`);
       paths(section.sections, `${folder}/${stem}`);
     });
   paths(document.sections, book);
-  const links = new Links(document, (order) => files[order - 1]);
+  const links = Links.forFiles(sections, files);
 
   const title = trim(details.title) || book;
   let root = `# ${escapeText(title)}\n`;
@@ -89,7 +76,7 @@ function render(document, capabilities, output) {
   const contents = (list, depth) =>
     list.forEach((section) => {
       const file = files[listed++];
-      const label = trim(section.title) || `Section ${listed}`;
+      const label = trim(sectionLabel(section, listed));
       root += `${"  ".repeat(depth)}- [${escapeText(label)}](${linkDestination(file)})\n`;
       contents(section.sections, depth + 1);
     });
@@ -100,7 +87,7 @@ function render(document, capabilities, output) {
   sections.forEach((section, at) => {
     const { attribution } = section;
     const file = files[at];
-    const heading = trim(section.title) || `Section ${at + 1}`;
+    const heading = trim(sectionLabel(section, at + 1));
     const author = trim(attribution.author) || trim(details.author);
     const fields = [heading, author, trim(attribution.published), trim(attribution.source), file].map(csvEscape);
     csv += `${[at + 1, ...fields].join(",")}\n`;

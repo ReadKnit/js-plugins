@@ -1,16 +1,16 @@
 "use strict";
 
-const { Links, inlinesText, lines, missingPage, sectionsInOrder, splitWhitespace, trim, trimEnd, visitInlines } =
+const { Links, inlinesText, lines, linkedAnchors, missingPage, sectionsInOrder, splitWhitespace, trim, trimEnd, visitInlines } =
   require("readknit/document");
 const { STYLE_MARKERS, codeSpan, escapeLineStart, escapeText, fenced, linkDestination, quoted } = require("readknit/markdown");
-const { safeNoteTitle, yamlQuote } = require("readknit/pkb");
+const { noteStems, yamlQuote } = require("readknit/pkb");
 
 const metadata = {
   id: "obsidian",
   name: "Obsidian / Foam Vault",
   description: "YAML frontmatter, _Index.md MOC, [[Wikilinks#Heading]], and ![[Images]]. ReadKnit is not affiliated with Obsidian or Foam.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iMyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTEuNSAxMWgtMnYxMGgyTTE1IDExaC0ydjEwaDJNMjAuNSAxMWgydjEwaC0yTTE3IDExaDJ2MTBoLTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJhN2FiMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const INDEX_STEM = "_Index";
@@ -56,14 +56,6 @@ function wikilink(stem, subpath, label) {
   const dest = (stem ?? "") + (subpath === null ? "" : `#${subpath}`);
   const clean = trim(label.replaceAll("|", "\\|").replace(/[\n\r[\]]/g, " "));
   return clean === "" || clean === dest ? `[[${dest}]]` : `[[${dest}|${clean}]]`;
-}
-
-function inVault(local, file) {
-  if (local.includes("://") || local.startsWith("mailto:")) {
-    return null;
-  }
-  const hash = local.indexOf("#");
-  return hash === -1 ? [local, ""] : [local.slice(0, hash) || file, local.slice(hash + 1)];
 }
 
 function noteWriter(file, linked, { links, stems, anchors }) {
@@ -165,15 +157,15 @@ function noteWriter(file, linked, { links, stems, anchors }) {
         if (inLink) {
           return run(inline.content, inTable, true, before);
         }
-        const local = links.localize(inline.href, file);
-        const [target, fragment] = inVault(local, file) ?? [];
-        const stem = stems.get(target);
-        if (stem !== undefined) {
-          const subpath = fragment === "" ? null : (anchors.get(target).get(fragment) ?? `^${cleanBlockId(fragment)}`);
-          const link = wikilink(target === file ? null : stem, subpath, trim(inlinesText(inline.content)) || stem);
+        const target = links.target(inline.href);
+        if (target !== null) {
+          const { order, id } = target;
+          const stem = stems[order - 1];
+          const subpath = id === null ? null : (anchors[order - 1].get(id) ?? "^" + cleanBlockId(id));
+          const link = wikilink(target.file === file ? null : stem, subpath, trim(inlinesText(inline.content)) || stem);
           return inTable ? link.replace("|", "\\|") : link;
         }
-        return `[${pipes(run(inline.content, false, true, ""))}](${linkDestination(local)})`;
+        return `[${pipes(run(inline.content, false, true, ""))}](${linkDestination(inline.href)})`;
       }
       case "image": {
         const { source, alt } = inline;
@@ -212,32 +204,20 @@ function frontmatter(fields, tag) {
 function render(document, capabilities, output) {
   const { details } = document;
   const sections = sectionsInOrder(document);
-  const digits = Math.max(2, String(sections.length).length);
-  const stemList = sections.map((section, i) => `${String(i + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`);
+  const stemList = noteStems(sections);
   const files = stemList.map((stem) => `${stem}.md`);
   const titleOf = (i) => trim(sections[i].title) || stemList[i];
 
-  const links = new Links(document, (order) => files[order - 1]);
-  const stems = new Map(files.map((file, i) => [file, stemList[i]]));
-  const anchors = new Map(
-    files.map((file, i) => {
-      const found = new Map();
-      indexAnchors(sections[i].blocks, found);
-      return [file, found];
-    }),
+  const links = Links.forFiles(sections, files);
+  const anchors = sections.map((section) => {
+    const found = new Map();
+    indexAnchors(section.blocks, found);
+    return found;
+  });
+  const linked = linkedAnchors(sections, links).map((ids, i) =>
+    new Set([...ids].filter((id) => anchors[i].get(id)?.startsWith("^") !== false).map(cleanBlockId)),
   );
-
-  const linked = new Map();
-  sections.forEach((section, i) =>
-    visitInlines(section.blocks, (inline) => {
-      const [target, id] = (inline.type === "link" && inVault(links.localize(inline.href, files[i]), files[i])) || [];
-      if (id && anchors.get(target)?.get(id)?.startsWith("^") !== false) {
-        (linked.get(target) ?? linked.set(target, new Set()).get(target)).add(cleanBlockId(id));
-      }
-    }),
-  );
-
-  const vault = { links, stems, anchors };
+  const vault = { links, stems: stemList, anchors };
   const book = trim(details.title);
   sections.forEach((section, i) => {
     const { attribution } = section;
@@ -255,7 +235,7 @@ function render(document, capabilities, output) {
     if (failed !== undefined) {
       note += `\n> [!warning] This page couldn't be read\n> ${escapeText(failed.reason)}\n`;
     }
-    const body = noteWriter(files[i], linked.get(files[i]) ?? new Set(), vault)(section.blocks);
+    const body = noteWriter(files[i], linked[i], vault)(section.blocks);
     if (body !== "") {
       note += `\n${body}\n`;
     }

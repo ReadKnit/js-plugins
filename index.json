@@ -1,7 +1,10 @@
 {
-  "version": "0.0.4",
+  "version": "0.0.7",
   "min-extension-version": "0.0.1",
   "changes": [
+    { "version": "0.0.7", "changes": ["Share chapter naming and link handling across export formats.", "Keep literal links that resemble section markers intact in HTML and TextPack."] },
+    { "version": "0.0.6", "changes": ["Reuse rendered list chunks and process inline content in one pass."] },
+    { "version": "0.0.5", "changes": ["Preserve literal text alongside Notion equations and keep split chunks aligned with their plain text."] },
     { "version": "0.0.4", "changes": ["Declared the minimum ReadKnit extension version for the collection and each export format."] },
     { "version": "0.0.3", "changes": ["Shared chapter typography, quotes, code and tables across EPUB and standalone HTML."] },
     { "version": "0.0.2", "changes": ["Improved format descriptions and error messages across the export plugins."] },

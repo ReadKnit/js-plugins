@@ -70,7 +70,8 @@ function codeSpan(raw, out) {
 }
 
 class Markdown {
-  constructor({ href, linkedAnchors }) {
+  constructor({ href, linkedAnchors, math }) {
+    this.math = math;
     this.href = href;
     this.linkedAnchors = linkedAnchors;
   }
@@ -219,6 +220,7 @@ class Markdown {
         if (tex === "") {
           return escapeText(inline.text);
         }
+        if (this.math) return this.math(tex, inline.display);
         const dollars = inline.display ? "$$" : "$";
         return dollars + tex + dollars;
       }

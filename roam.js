@@ -3,14 +3,14 @@
 const { Links, encodeUtf8, inlinesText, missingPage, safeExportStem, sectionsInOrder, splitWhitespace, trim, visitInlines } =
   require("readknit/document");
 const { fence } = require("readknit/markdown");
-const { safeNoteTitle } = require("readknit/pkb");
+const { noteStems, safeNoteTitle } = require("readknit/pkb");
 
 const metadata = {
   id: "roam",
   name: "Roam Research (.roam.json)",
   description: "Import-ready graph JSON with nested heading blocks and ((uid)) references. ReadKnit is not affiliated with Roam Research.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTMiIGZpbGw9IiMzNDNhNDAiLz48Y2lyY2xlIGN4PSIxNiIgY3k9IjkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjEwIiBjeT0iMTkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjIyIiBjeT0iMTkiIHI9IjIuNSIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0xNiA5TDEwIDE5SDIyWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjwvc3ZnPg==",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
 const UID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -56,10 +56,8 @@ function render(document, capabilities, output) {
   const block = (uid, string, heading, children = []) => ({ string, uid, heading, "create-time": time, "edit-time": time, children });
 
   const sections = sectionsInOrder(document);
-  const digits = Math.max(2, String(sections.length).length);
-  const titles = sections.map((section, at) => `${bookTitle}/${String(at + 1).padStart(digits, "0")} ${safeNoteTitle(section.title, "Chapter")}`);
-  const titleOf = new Map(titles.map((title, at) => [`sec-${at + 1}`, title]));
-  const links = new Links(document, (order) => `sec-${order}`);
+  const titles = noteStems(sections).map((stem) => `${bookTitle}/${stem}`);
+  const links = new Links(sections, (order) => `sec-${order}`);
 
   const anchorUid = new Map();
   sections.forEach((section, at) => {
@@ -132,21 +130,15 @@ function render(document, capabilities, output) {
 
     function link({ href, content }) {
       const label = trim(inlinesText(content));
-      const local = links.localize(href, file);
-      if (!local.includes("://") && !local.startsWith("mailto:")) {
-        const hash = local.indexOf("#");
-        const target = hash === -1 ? local : local.slice(0, hash) || file;
-        const anchor = hash === -1 ? "" : local.slice(hash + 1);
-        const uid = anchor === "" ? undefined : anchorUid.get(`${target}#${anchor}`);
-        if (uid !== undefined) {
-          return label === "" ? `((${uid}))` : `[${label}](((${uid})))`;
-        }
-        const title = titleOf.get(target);
-        if (title !== undefined) {
-          return label === "" || label === title ? `[[${title}]]` : `[${label}]([[${title}]])`;
-        }
+      const target = links.target(href);
+      if (target === null) return `[${label || href}](${href})`;
+      const { order, file, id } = target;
+      const uid = id === null ? undefined : anchorUid.get(`${file}#${id}`);
+      if (uid !== undefined) {
+        return label === "" ? `((${uid}))` : `[${label}](((${uid})))`;
       }
-      return `[${label || href}](${local})`;
+      const title = titles[order - 1];
+      return label === "" || label === title ? `[[${title}]]` : `[${label}]([[${title}]])`;
     }
 
     function table(uid, caption, rows) {

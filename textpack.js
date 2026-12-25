@@ -1,6 +1,6 @@
 "use strict";
 
-const { Links, missingPage, published, safeExportStem, sectionsInOrder, sourceHost, trim, visitInlines } =
+const { missingPage, published, safeExportStem, sectionsInOrder, sectionLabel, singleFileBlocks, singleFileHref, sourceHost, trim, visitInlines } =
   require("readknit/document");
 const { Markdown, escapeText, linkDestination } = require("readknit/markdown");
 
@@ -9,56 +9,10 @@ const metadata = {
   name: "TextPack (.textpack — Bear, Ulysses, Craft)",
   description: "Single-file TextBundle v2 archive with info.json, text.md, and assets/. ReadKnit is not affiliated with Bear, Ulysses, or Craft.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTQgMTBsMTItNiAxMiA2djEybC0xMiA2LTEyLTZ6IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00IDEwbDEyIDYgMTItNk0xNiAxNnYxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMTAgN2wxMiA2IiBzdHJva2U9IiMyYTdhZTIiIHN0cm9rZS13aWR0aD0iMiIvPjwvc3ZnPg==",
-  version: "0.0.3",
+  version: "0.0.4",
 };
 
-function localize(links, href) {
-  const local = links.localize(href, "__textpack__");
-  const section = /^__sec_(.*?)__(.*)$/s.exec(local);
-  if (section === null) {
-    return local;
-  }
-  const [, order, tail] = section;
-  return tail.length > 1 && tail.startsWith("#") ? `#s${order}-${tail.slice(1)}` : `#section-${order}`;
-}
-
-function sectionBlocks(blocks, order, assets) {
-  const prefixed = (id) => (id === "" ? id : `s${order}-${id}`);
-  const copy = JSON.parse(JSON.stringify(blocks));
-  const walk = (blocks) => {
-    for (const block of blocks) {
-      if (block.id != null) {
-        block.id = prefixed(block.id);
-      }
-      block.anchors = (block.anchors ?? []).map(prefixed);
-      switch (block.type) {
-        case "heading":
-          block.level = Math.min(Math.max(block.level + 1, 3), 6);
-          break;
-        case "list":
-          block.items.forEach(walk);
-          break;
-        case "quote":
-          walk(block.blocks);
-          break;
-        case "definitions":
-          block.entries.forEach((entry) => entry.type === "description" && walk(entry.blocks));
-          break;
-      }
-    }
-  };
-  walk(copy);
-  visitInlines(copy, (inline) => {
-    if (inline.type === "anchor") {
-      inline.id = prefixed(inline.id);
-    } else if (inline.type === "image" && inline.source.type === "asset" && assets.has(inline.source.path)) {
-      inline.source.path = assets.get(inline.source.path);
-    }
-  });
-  return copy;
-}
-
-function text(document, assets) {
+function text(document, sections, assets) {
   const { details } = document;
   let out = `# ${escapeText(trim(details.title) || "Untitled")}\n`;
   const meta = [trim(details.author) && `By ${escapeText(trim(details.author))}`, trim(details.publisher) && escapeText(trim(details.publisher))];
@@ -69,35 +23,33 @@ function text(document, assets) {
     out += `\n${escapeText(trim(details.description))}\n`;
   }
 
-  const sections = sectionsInOrder(document);
-  const links = new Links(document, (order) => `__sec_${order}__`);
+  const href = singleFileHref(sections);
   const linked = new Set();
   for (const section of sections) {
     visitInlines(section.blocks, (inline) => {
-      const local = inline.type === "link" ? localize(links, inline.href) : "";
+      const local = inline.type === "link" ? href(inline.href) : "";
       if (local.length > 1 && local.startsWith("#")) {
         linked.add(local.slice(1));
       }
     });
   }
 
-  const heading = (section, order) => trim(section.title) || `Section ${order}`;
   if (sections.length > 1) {
     out += "\n## Contents\n\n";
     let listed = 0;
     const contents = (list, depth) =>
       list.forEach((section) => {
         listed += 1;
-        out += `${"  ".repeat(depth)}- [${escapeText(heading(section, listed))}](#section-${listed})\n`;
+        out += `${"  ".repeat(depth)}- [${escapeText(trim(sectionLabel(section, listed)))}](#section-${listed})\n`;
         contents(section.sections, depth + 1);
       });
     contents(document.sections, 0);
   }
 
-  const markdown = new Markdown({ href: (href) => localize(links, href), linkedAnchors: linked });
+  const markdown = new Markdown({ href, linkedAnchors: linked });
   sections.forEach((section, at) => {
     const order = at + 1;
-    out += `\n---\n\n## <a id="section-${order}"></a>${escapeText(heading(section, order))}\n`;
+    out += `\n---\n\n## <a id="section-${order}"></a>${escapeText(trim(sectionLabel(section, order)))}\n`;
     const { author, source } = section.attribution;
     const host = sourceHost(section);
     const day = published(section);
@@ -113,7 +65,7 @@ function text(document, assets) {
     if (failed !== undefined) {
       out += `\n> **This page couldn't be read.** ${escapeText(failed.reason)}\n`;
     }
-    const body = markdown.blocks(sectionBlocks(section.blocks, order, assets));
+    const body = markdown.blocks(singleFileBlocks(section.blocks, order, assets));
     if (body !== "") {
       out += `\n${body}\n`;
     }
@@ -136,15 +88,16 @@ function render(document, capabilities, output) {
     entries.push([`assets/${name}`, asset.data]);
     assets.set(asset.path, `assets/${name}`);
   }
-  const source = sectionsInOrder(document).map((section) => trim(section.attribution.source)).find((source) => source !== "");
+  const sections = sectionsInOrder(document);
+  const first = sections.find((section) => trim(section.attribution.source) !== "");
   const info = {
     creatorIdentifier: "org.ahmed.ReadKnit",
-    ...(source === undefined ? {} : { sourceURL: source }),
+    ...(first === undefined ? {} : { sourceURL: trim(first.attribution.source) }),
     transient: false,
     type: "net.daringfireball.markdown",
     version: 2,
   };
-  entries.push(["info.json", JSON.stringify(info, null, 2)], ["text.md", text(document, assets)]);
+  entries.push(["info.json", JSON.stringify(info, null, 2)], ["text.md", text(document, sections, assets)]);
   output.zip(`${safeExportStem(document.details.title)}.textpack`, entries);
 }
 
