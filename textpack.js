@@ -9,7 +9,7 @@ const metadata = {
   name: "TextPack (.textpack — Bear, Ulysses, Craft)",
   description: "Single-file TextBundle v2 archive with info.json, text.md, and assets/. ReadKnit is not affiliated with Bear, Ulysses, or Craft.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZD0iTTQgMTBsMTItNiAxMiA2djEybC0xMiA2LTEyLTZ6IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzMzMiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00IDEwbDEyIDYgMTItNk0xNiAxNnYxMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMTAgN2wxMiA2IiBzdHJva2U9IiMyYTdhZTIiIHN0cm9rZS13aWR0aD0iMiIvPjwvc3ZnPg==",
-  version: "0.0.4",
+  version: "0.0.3",
 };
 
 function text(document, sections, assets) {

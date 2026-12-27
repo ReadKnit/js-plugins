@@ -1,15 +1,98 @@
 {
-  "version": "0.0.7",
-  "min-extension-version": "0.0.1",
+  "version": "0.0.3",
+  "min-extension-version": "0.0.3",
   "changes": [
-    { "version": "0.0.7", "changes": ["Share chapter naming and link handling across export formats.", "Keep literal links that resemble section markers intact in HTML and TextPack."] },
-    { "version": "0.0.6", "changes": ["Reuse rendered list chunks and process inline content in one pass."] },
-    { "version": "0.0.5", "changes": ["Preserve literal text alongside Notion equations and keep split chunks aligned with their plain text."] },
-    { "version": "0.0.4", "changes": ["Declared the minimum ReadKnit extension version for the collection and each export format."] },
-    { "version": "0.0.3", "changes": ["Shared chapter typography, quotes, code and tables across EPUB and standalone HTML."] },
-    { "version": "0.0.2", "changes": ["Improved format descriptions and error messages across the export plugins."] },
-    { "version": "0.0.1", "changes": ["Initial release of ReadKnit's ten export plugins."] }
+    {
+      "version": "0.0.3",
+      "changes": [
+        "Shared chapter typography, quotes, code and tables across EPUB and standalone HTML."
+      ]
+    },
+    {
+      "version": "0.0.2",
+      "changes": [
+        "Improved format descriptions and error messages across the export plugins."
+      ]
+    },
+    {
+      "version": "0.0.1",
+      "changes": [
+        "Initial release of ReadKnit's ten export plugins."
+      ]
+    }
   ],
-  "plugins": ["epub", "markdown", "jsonl", "chunks", "obsidian", "textpack", "logseq", "roam", "notion", "html"],
-  "library": ["document", "html", "markdown", "pkb", "reader"]
+  "plugins": [
+    "epub",
+    "markdown",
+    "jsonl",
+    "chunks",
+    "obsidian",
+    "textpack",
+    "logseq",
+    "roam",
+    "notion",
+    "html"
+  ],
+  "library": [],
+  "releases": {
+    "epub": {
+      "version": "0.0.3",
+      "blob": "9ffc6be8ef060d697e482e9e76656a6c7c8f16a4",
+      "notes": "Use shared chapter typography in EPUB.",
+      "previouslyOffered": "0.0.5"
+    },
+    "markdown": {
+      "version": "0.0.3",
+      "blob": "a37318d3ae7fef0fc6689165a09189e7859a8d61",
+      "notes": "Bundled with ReadKnit 0.0.2.",
+      "previouslyOffered": "0.0.4"
+    },
+    "jsonl": {
+      "version": "0.0.3",
+      "blob": "a3900ec065dafacc7bc2491acfec4ddf2b1d96ee",
+      "notes": "Bundled with ReadKnit 0.0.2."
+    },
+    "chunks": {
+      "version": "0.0.3",
+      "blob": "10ea6965df57b322b94f4787add12b209e0a35c2",
+      "notes": "Keep split chunks aligned with their plain text.",
+      "previouslyOffered": "0.0.5"
+    },
+    "obsidian": {
+      "version": "0.0.3",
+      "blob": "45736619dc1f5739ab7dd84a09831e8299233ca6",
+      "notes": "Bundled with ReadKnit 0.0.2.",
+      "previouslyOffered": "0.0.4"
+    },
+    "textpack": {
+      "version": "0.0.3",
+      "blob": "75e2227914511cf8ad1c77fee3a58023fcd2e06e",
+      "notes": "Keep literal links that resemble section markers intact.",
+      "previouslyOffered": "0.0.4"
+    },
+    "logseq": {
+      "version": "0.0.3",
+      "blob": "77a9e6ee1c184c9162b8ff9f8db47f9f26d857b8",
+      "notes": "Bundled with ReadKnit 0.0.2.",
+      "previouslyOffered": "0.0.4"
+    },
+    "roam": {
+      "version": "0.0.3",
+      "blob": "c3f8ac78fc9b63affb62842d6ec094e2370f7b7d",
+      "notes": "Bundled with ReadKnit 0.0.2.",
+      "previouslyOffered": "0.0.4"
+    },
+    "notion": {
+      "version": "0.0.3",
+      "blob": "523173fb94ac172531a7c82d18baf1d45f04b303",
+      "notes": "Preserve literal text alongside equations.",
+      "previouslyOffered": "0.0.5"
+    },
+    "html": {
+      "version": "0.0.3",
+      "blob": "1b74584b887f7c8d6c1a51f68d758839ea6e0cc6",
+      "notes": "Keep literal links that resemble section markers intact.",
+      "previouslyOffered": "0.0.5"
+    }
+  }
 }

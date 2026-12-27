@@ -1,18 +1,32 @@
 # ReadKnit JavaScript Plugins
 
-The ten export formats ReadKnit for Chrome ships, and the shared modules they use. [ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension) bundles this repository and can install a newer copy from it when you click **Update** in **Settings → Plugins**. A plugin is a plain script. It has no build step and no package dependencies.
+This repository contains the ten export formats shipped by [ReadKnit for Chrome](https://github.com/ReadKnit/chrome-extension). Each exporter is a plain script. The extension provides shared modules and installs selected script updates from **Settings → Plugins**.
 
 ## Change a format
 
-1. Edit `<id>.js`, or add a new file and append its id to `plugins` in [index.json](index.json). A shared helper goes in `library/<name>.js` and its name goes in `library` in `index.json`. Scripts left out of `index.json` are ignored.
-2. Bump `version` in `index.json` and prepend a `{version, changes: ["..."]}` entry. `changes` is newest first. Bump `metadata.version` in every plugin you edited.
-3. Load the script in the extension to see the files it writes. **Settings → Plugins** accepts a local `.js` file. To try a change to a built-in format, clone this repository next to [ReadKnit/chrome-extension](https://github.com/ReadKnit/chrome-extension) and run `npm run plugins` there. That command copies this directory into the extension when it is at `../js-plugins`.
+1. Edit `<id>.js`, or add a new file and append its id to `plugins` in [index.json](index.json).
+2. Edit, test and commit as often as needed. Leave `metadata.version` and the `releases` entries alone until the maintainer requests a release.
+3. Load the script in the extension to see the files it writes. **Settings → Plugins** accepts a local `.js` file. To try a change to a built-in format, clone this repository next to [ReadKnit/chrome-extension](https://github.com/ReadKnit/chrome-extension) and run `npm run plugins` there. That command copies the index and exporter scripts into the extension.
 
 The extension's plugin test compares these scripts with saved export digests. It lives in the chrome-extension repository and reads fixture pages from the engine repository. You do not need that test to see what a plugin writes.
 
+### Release a format
+
+Each entry in `releases` pins one approved exporter by its version and Git blob ID. Update checks compare the installed and approved versions for that exporter. A user who skipped a release still gets the approved file, even if the working script has changed since then.
+
+After the maintainer approves the version and the group of changes, run this command from the plugin checkout with the approved values.
+
+```sh
+node prepare-release.mjs "$id" "$version" "$notes"
+```
+
+Review and commit `<id>.js` and `index.json` together. The command updates only that exporter and does not push. Repeat for any other approved formats. Pick a version above both the current version and `previouslyOffered` when present. Some users may already have that higher version from an earlier collection update.
+
+Keep the top-level `version` at `0.0.3` and the collection changelog frozen for legacy clients. New releases use the version and notes under the individual exporter.
+
 ### Extension compatibility
 
-The `min-extension-version` field in [index.json](index.json) applies to the entire collection. Set it to the oldest supported ReadKnit extension version in `major.minor.patch` form. Raise it when a plugin or shared helper needs a newer extension feature. Extensions that support this check skip incompatible updates and accept older indexes without the field.
+The `min-extension-version` field in [index.json](index.json) applies to the entire collection. Set it to the oldest supported ReadKnit extension version in `major.minor.patch` form. If only one exporter needs a newer extension, set its own Chrome manifest minimum before preparing the release. The release command records it for update checks. The empty `library` array lets older extensions parse the index and check compatibility before downloading scripts. Extensions that support this check skip incompatible updates and accept older indexes without the field.
 
 ## A plugin
 
@@ -44,7 +58,7 @@ module.exports = { metadata, render };
 | `id` | yes | Lowercase ASCII letters, digits, and `-`, starting with a letter. The file is `<id>.js`. |
 | `name` | yes | Short name shown in the export dialog. |
 | `description` | yes | One or two sentences. |
-| `version` | yes | Your version string. Bump it when the plugin's output changes. |
+| `version` | yes | The plugin’s approved release version. |
 | `icon` | no | SVG or PNG, as a Base64 `data:` URI. |
 | `approved_deps` | no | Extra files the user must approve before export. Each entry is `{id, dependency: {asset_download: {asset_type, source}}}`. `asset_type` is `media`, `json`, or `text`. `source` is `{url}`, `{user_selected_url}`, or `{options_from_website}`. URLs use `https://`. `http://` is allowed only for `localhost`, `127.0.0.1`, and `[::1]`. |
 
@@ -101,7 +115,7 @@ Prose whitespace is already collapsed. Code blocks and inline code keep their sp
 
 ## Shared modules
 
-`require("readknit/<name>")` loads `library/<name>.js`. Each module lists its exports in `module.exports`.
+`require("readknit/<name>")` loads a module supplied by the extension. For local development, use the [extension’s helper sources](https://github.com/ReadKnit/chrome-extension/tree/main/extension/plugin-library) to test scripts. Keep these files out of plugin releases.
 
 | Module | Use it for |
 | --- | --- |
